@@ -1,0 +1,105 @@
+"""CLI:  python -m izochrony {download,gtfs,build,export,serve} ...
+
+  download          stáhne OSM extrakt ČR (Geofabrik) a GTFS PID
+  gtfs              předzpracuje GTFS PID (po každém stažení nového feedu)
+  build --region R  postaví grafy (cz = celá ČR, praha = malý region pro vývoj)
+  export            vyrobí statickou stránku do site/ (dlaždice grafů, jízdní řády po dnech)
+  serve             statický server nad site/ – totéž, co pak běží na GitHub Pages
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import os
+import shutil
+import sys
+import urllib.request
+
+from . import config as C
+
+
+def download(force: bool = False, what: str = "all"):
+    C.RAW.mkdir(parents=True, exist_ok=True)
+    files = {"gtfs": (C.PID_GTFS_URL, C.PID_GTFS_ZIP), "osm": (C.OSM_URL, C.OSM_PBF)}
+    for key, (url, path) in files.items():
+        if what not in ("all", key):
+            continue
+        if path.exists() and not force:
+            print(f"{path.name}: už existuje (--force pro nové stažení)")
+            continue
+        tmp = path.with_suffix(path.suffix + ".part")
+        print(f"stahuji {url} ...", flush=True)
+        req = urllib.request.Request(url, headers={"User-Agent": "izochrony/0.1"})
+        with urllib.request.urlopen(req) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f, length=1 << 20)
+        tmp.replace(path)
+        print(f"  -> {path} ({path.stat().st_size / 1e6:.0f} MB)")
+
+
+def serve(port: int, root):
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
+                          ".js": "text/javascript", ".json": "application/json", ".gz": "application/gzip"}
+
+        def end_headers(self):
+            # vývoj: vždy čerstvé index.html a worker.js; data se smí cachovat jako na Pages
+            if not self.path.startswith("/data/"):
+                self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
+    handler = functools.partial(Handler, directory=str(root))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as httpd:
+        print(f"http://127.0.0.1:{port}  ({root})", flush=True)
+        httpd.serve_forever()
+
+
+def main(argv=None):
+    # konzole Windows (cp1252) jinak spadne na české diakritice ve výpisech
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(prog="izochrony", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("download")
+    d.add_argument("--force", action="store_true")
+    d.add_argument("--what", choices=["all", "gtfs", "osm"], default="all")
+    sub.add_parser("gtfs")
+    b = sub.add_parser("build")
+    b.add_argument("--region", default=C.DEFAULT_REGION, choices=list(C.REGIONS))
+    b.add_argument("--modes", nargs="*", choices=["walk", "bike", "car"])
+    e = sub.add_parser("export")
+    e.add_argument("--region", default=C.DEFAULT_REGION, choices=list(C.REGIONS))
+    e.add_argument("--out", default=str(C.ROOT / "site"))
+    e.add_argument("--app-only", action="store_true", help="jen zkopírovat index.html a worker.js")
+    s = sub.add_parser("serve")
+    s.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
+    s.add_argument("--root", default=str(C.ROOT / "site"))
+    a = ap.parse_args(argv)
+
+    if a.cmd == "download":
+        download(a.force, a.what)
+    elif a.cmd == "gtfs":
+        from .gtfs import prepare
+        prepare()
+        # pěší přestupy závisí na zastávkách feedu -> po novém feedu přepočítat
+        for p in C.GRAPH_DIR.glob("*/transit_links.npz"):
+            p.unlink()
+    elif a.cmd == "build":
+        from .osm_graph import build
+        build(a.region, a.modes)
+        link = C.GRAPH_DIR / a.region / "transit_links.npz"
+        if link.exists():
+            link.unlink()
+    elif a.cmd == "export":
+        from pathlib import Path
+
+        from .export import export
+        export(a.region, Path(a.out), app_only=a.app_only)
+    elif a.cmd == "serve":
+        serve(a.port, a.root)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Izochrony ČR</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --accent: #1f5f8b; --accent-ink: #ffffff; --err: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9c9b94; --line: #34342f;
+            --accent: #6fb0dd; --accent-ink: #0d1b26; --err: #f2b8b5; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #app { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
+  #panel { background: var(--panel); border-right: 1px solid var(--line); padding: 16px; overflow-y: auto; }
+  #map { height: 100%; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  select, input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--ink); font: inherit; }
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .modes button { padding: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+    color: var(--ink); font: inherit; cursor: pointer; }
+  .modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .modes button:disabled { opacity: .35; cursor: not-allowed; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #transit-opts { display: none; }
+  #status { margin-top: 14px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  #status.err { color: var(--err); }
+  .warn { color: var(--err); margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  td { padding: 4px 2px; border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .sw { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: 3px; margin-right: 8px; }
+  .actions { display: flex; gap: 6px; margin-top: 12px; }
+  .actions button { flex: 1; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+    color: var(--ink); font: inherit; cursor: pointer; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 14px; }
+  .attr { font-size: 11px; color: var(--muted); margin-top: 18px; }
+  .tiles-grey { filter: grayscale(1) contrast(.85) brightness(1.06); }
+  @media (prefers-color-scheme: dark) { .tiles-grey { filter: grayscale(1) invert(1) contrast(.8) brightness(.9); } }
+  #hover { position: absolute; z-index: 650; pointer-events: none; padding: 2px 7px; border-radius: 4px;
+    background: rgba(20,20,20,.85); color: #fff; font-size: 12px; display: none; white-space: nowrap; }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 60vh; }
+    #panel { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <h1>Izochrony ČR</h1>
+    <div class="sub">Kam se dostanete za daný čas – ulice obarvené podle času.</div>
+
+    <label>Způsob dopravy</label>
+    <div class="modes" id="modes">
+      <button data-mode="walk">Pěšky</button>
+      <button data-mode="bike">Kolo</button>
+      <button data-mode="car">Auto</button>
+      <button data-mode="transit">MHD</button>
+    </div>
+
+    <label for="minutes">Časy (minuty, oddělené čárkou)</label>
+    <input id="minutes" value="10, 20, 30">
+
+    <div id="transit-opts">
+      <div class="row">
+        <div><label for="date">Datum</label><input id="date" type="date"></div>
+        <div><label for="time">Odjezd</label><input id="time" type="time" value="08:00"></div>
+      </div>
+      <div class="row">
+        <div><label for="window">Okno odjezdů (min)</label><input id="window" type="number" value="10" min="0" max="120"></div>
+        <div><label for="samples">Vzorků</label><input id="samples" type="number" value="5" min="1" max="30"></div>
+      </div>
+      <label for="percentile">Spolehlivost</label>
+      <select id="percentile">
+        <option value="50" selected>medián (polovina odjezdů)</option>
+        <option value="80">80 % odjezdů</option>
+        <option value="100">všechny odjezdy (nejhorší případ)</option>
+        <option value="1">nejlepší odjezd</option>
+      </select>
+      <div class="hint" id="gtfs-note"></div>
+    </div>
+
+    <label for="coords">Výchozí bod (klikněte do mapy, nebo „lat, lon“)</label>
+    <input id="coords" placeholder="50.0870, 14.4210">
+
+    <div id="status"></div>
+    <table id="legend"></table>
+    <div class="hint">Barva úseku = čas, za který se na jeho konec dostanete. Vše se počítá přímo v prohlížeči; data sítě se stahují jen pro okolí, kam se lze dostat, a pak zůstávají v mezipaměti.</div>
+    <div class="attr">Data © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID (otevřená data), podklad © ČÚZK. <span id="built"></span></div>
+  </aside>
+  <div id="map"></div>
+</div>
+<div id="hover"></div>
+<script>
+"use strict";
+const R = 6378137, HALF = Math.PI * R;
+const PALETTE = ["#0f9d58", "#7cb342", "#e6b800", "#f57c00", "#e53935", "#8e24aa", "#3949ab"];
+const DEFAULT_MIN = { walk: "10, 20, 30", bike: "10, 20, 30", car: "15, 30, 45, 60", transit: "15, 30, 45, 60" };
+const $ = (id) => document.getElementById(id);
+let meta = null, mode = "walk", origin = null, data = null, marker = null, cuts = [];
+
+// ------------------------------------------------------------------ mapa
+const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.8, 15.47], 8);
+const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright">přispěvatelé OpenStreetMap</a>';
+const CUZK = "https://ags.cuzk.gov.cz/arcgis1/rest/services/";
+const base = {
+  "OSM šedá": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: OSM_ATTR, className: "tiles-grey" }),
+  "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: OSM_ATTR }),
+  "ČÚZK ZTM": L.tileLayer(CUZK + "ZTM_WM/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© ČÚZK" }),
+  "ČÚZK ortofoto": L.tileLayer(CUZK + "ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}", { maxZoom: 20, attribution: "© ČÚZK" }),
+};
+base["OSM šedá"].addTo(map);
+L.control.layers(base).addTo(map);
+
+// Vlastní canvas vrstva: úseky se promítají rovnou z Web Mercatoru do pixelů
+// (bez Leafletu na každý bod) a kreslí se dávkově po barvách jen ve výřezu.
+const NetLayer = L.Layer.extend({
+  onAdd(m) {
+    this._canvas = L.DomUtil.create("canvas", "leaflet-zoom-animated");
+    m.getPanes().overlayPane.appendChild(this._canvas);
+    m.on("moveend resize", this._reset, this);
+    m.on("zoomanim", this._animate, this);
+    this._reset();
+  },
+  onRemove(m) {
+    L.DomUtil.remove(this._canvas);
+    m.off("moveend resize", this._reset, this);
+    m.off("zoomanim", this._animate, this);
+  },
+  _animate(e) {
+    const scale = this._map.getZoomScale(e.zoom);
+    const offset = this._map._latLngBoundsToNewLayerBounds(this._bounds, e.zoom, e.center).min;
+    L.DomUtil.setTransform(this._canvas, offset, scale);
+  },
+  _reset() {
+    const m = this._map, size = m.getSize(), tl = m.containerPointToLayerPoint([0, 0]);
+    L.DomUtil.setPosition(this._canvas, tl);
+    this._bounds = L.latLngBounds(m.containerPointToLatLng([0, 0]), m.containerPointToLatLng(size));
+    const dpr = window.devicePixelRatio || 1, c = this._canvas;
+    c.width = Math.round(size.x * dpr); c.height = Math.round(size.y * dpr);
+    c.style.width = size.x + "px"; c.style.height = size.y + "px";
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size.x, size.y);
+    if (data) draw(ctx, size, this._xform());
+  },
+  // pixel = a*x + bx, a*(-y) + by  pro souřadnice relativní k výchozímu bodu
+  _xform() {
+    const m = this._map, S = 256 * Math.pow(2, m.getZoom()), a = S / (2 * HALF);
+    const po = m.getPixelOrigin(), tl = m.containerPointToLayerPoint([0, 0]);
+    const [ox, oy] = data.origin;
+    return { a, bx: S / 2 + a * ox - po.x - tl.x, by: S / 2 - a * oy - po.y - tl.y, z: m.getZoom() };
+  },
+});
+const net = new NetLayer().addTo(map);
+
+function bandOf(t) { for (let i = 0; i < cuts.length; i++) if (t <= cuts[i] * 60) return i; return -1; }
+
+function draw(ctx, size, X) {
+  const T = cuts[cuts.length - 1] * 60, nb = cuts.length, M = 20, W = size.x + M, H = size.y + M;
+  const { nx, ny, nt, ea, eb, ew } = data.a;
+  const paths = Array.from({ length: nb }, () => new Path2D());
+  const { a, bx, by } = X;
+  for (let e = 0, n = ea.length; e < n; e++) {
+    const i = ea[e], ta = nt[i];
+    if (ta > T) continue;
+    const j = eb[e], tb = nt[j];
+    const x1 = a * nx[i] + bx, y1 = by - a * ny[i];
+    let x2 = a * nx[j] + bx, y2 = by - a * ny[j], tc = tb;
+    if (tb > T) {                       // úsek dosažený jen zčásti
+      const f = reachFrac(ta, tb, ew[e], T);
+      x2 = x1 + (x2 - x1) * f; y2 = y1 + (y2 - y1) * f; tc = T;
+    }
+    if ((x1 < -M && x2 < -M) || (x1 > W && x2 > W) || (y1 < -M && y2 < -M) || (y1 > H && y2 > H)) continue;
+    const p = paths[bandOf(tc)];
+    p.moveTo(x1, y1); p.lineTo(x2, y2);
+  }
+  const z = X.z, lw = z <= 9 ? 0.7 : z <= 11 ? 1 : z <= 13 ? 1.6 : z <= 15 ? 2.6 : 3.6;
+  ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = lw;
+  for (let b = nb - 1; b >= 0; b--) { ctx.strokeStyle = PALETTE[b % PALETTE.length]; ctx.stroke(paths[b]); }
+}
+
+// ------------------------------------------------------------------ výpočet ve Web Workeru
+const worker = new Worker("worker.js");
+let reqId = 0;
+const pending = new Map();
+worker.onmessage = (ev) => {
+  const { id, progress, result, error } = ev.data, p = pending.get(id);
+  if (!p) return;
+  if (progress) { if (id === reqId) setStatus(progress); return; }
+  pending.delete(id);
+  error ? p.reject(new Error(error)) : p.resolve(result);
+};
+function computeInWorker(q) {
+  const id = ++reqId;
+  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); worker.postMessage({ id, q }); });
+}
+
+// podíl úseku a->b dosažitelný do času T (a je dosažené dřív)
+function reachFrac(ta, tb, w, T) {
+  if (tb <= T) return 1;
+  if (tb === 65535) return Math.min(1, (T - ta) / w);
+  return tb > ta ? (T - ta) / (tb - ta) : 1;
+}
+
+function readCuts() {
+  const v = $("minutes").value.split(/[,; ]+/).map(Number).filter(x => x > 0);
+  return [...new Set(v)].sort((p, q) => p - q);
+}
+
+function setStatus(msg, err = false) { $("status").textContent = msg; $("status").className = err ? "err" : ""; }
+
+async function run() {
+  cuts = readCuts();
+  if (!origin) { setStatus("Klikněte do mapy pro výběr výchozího bodu."); return; }
+  if (!cuts.length) { setStatus("Zadejte aspoň jeden čas.", true); return; }
+  const maxMin = meta.params.max_minutes[mode];
+  if (cuts[cuts.length - 1] > maxMin) { setStatus(`Nejdelší čas pro tento způsob je ${maxMin} min.`, true); return; }
+  const q = { lat: origin[0], lon: origin[1], mode, minutes: cuts[cuts.length - 1] };
+  if (mode === "transit") {
+    const [h, m] = $("time").value.split(":").map(Number);
+    Object.assign(q, { date: $("date").value, depS: h * 3600 + m * 60, windowS: +$("window").value * 60,
+                       samples: +$("samples").value, percentile: +$("percentile").value });
+  }
+  setStatus("Počítám…");
+  const id = reqId + 1;
+  try {
+    const r = await computeInWorker(q);
+    if (id !== reqId) return;            // mezitím přišel novější dotaz
+    data = r;
+    const t0 = performance.now();
+    net._reset();
+    renderInfo({ draw: performance.now() - t0 });
+  } catch (e) {
+    if (id === reqId) setStatus(e.message, true);
+  }
+}
+
+// jen přebarvit; nový výpočet jen když nejdelší čas přesáhne spočítaný rozsah
+function recolor() {
+  cuts = readCuts();
+  if (!data || !cuts.length) return;
+  if (cuts[cuts.length - 1] * 60 > data.budget || data.meta.mode !== mode) { run(); return; }
+  const t0 = performance.now(); net._reset();
+  renderInfo({ draw: performance.now() - t0 });
+}
+
+function renderInfo(tm) {
+  const m = data.meta, k = Math.cos(origin[0] * Math.PI / 180) / 1000;  // Mercator -> km
+  const { nx, ny, nt, ea, eb, ew } = data.a, len = new Float64Array(cuts.length), T = cuts[cuts.length - 1] * 60;
+  for (let e = 0; e < ea.length; e++) {
+    const i = ea[e], ta = nt[i]; if (ta > T) continue;
+    const j = eb[e], tb = nt[j], f = reachFrac(ta, tb, ew[e], T);
+    const b = bandOf(tb > T ? T : tb);
+    len[b] += Math.hypot(nx[j] - nx[i], ny[j] - ny[i]) * f * k;
+  }
+  let cum = 0;
+  $("legend").innerHTML = cuts.map((c, i) => {
+    cum += len[i];
+    return `<tr><td><span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>do ${c} min</td>` +
+      `<td class="num">${cum.toLocaleString("cs-CZ", { maximumFractionDigits: 0 })} km ulic</td></tr>`;
+  }).join("");
+  let s = `Výpočet ${m.ms_compute} ms, kreslení ${Math.round(tm.draw)} ms`;
+  if (m.kb_loaded) s += `; staženo ${(m.kb_loaded / 1024).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} MB dat za ${m.ms_load} ms (pak už z mezipaměti)`;
+  s += ".";
+  if (m.mode === "transit") s += ` Odjezdy ${m.departures.join(", ")}; zastávek v dosahu ${m.stops_reached}.`;
+  setStatus(s);
+  if (m.clipped) $("status").innerHTML += `<div class="warn">Dosah naráží na státní hranici – data jsou jen pro ČR.</div>`;
+  if (m.mode === "transit" && m.access_stops === 0)
+    $("status").innerHTML += `<div class="warn">V pěším dosahu není žádná zastávka PID – MHD zatím jen pro Prahu a Středočeský kraj.</div>`;
+}
+
+// ------------------------------------------------------------------ najetí myší: čas v nejbližším bodě
+let hoverReq = 0;
+map.on("mousemove", (ev) => {
+  if (!data || hoverReq) return;
+  hoverReq = requestAnimationFrame(() => {
+    hoverReq = 0;
+    const X = net._xform(), p = map.mouseEventToContainerPoint(ev.originalEvent), T = cuts[cuts.length - 1] * 60;
+    const { nx, ny, nt } = data.a; let best = 144, bt = -1;   // 12 px
+    for (let i = 0; i < nt.length; i++) {
+      const t = nt[i]; if (t > T) continue;
+      const dx = X.a * nx[i] + X.bx - p.x, dy = X.by - X.a * ny[i] - p.y, d = dx * dx + dy * dy;
+      if (d < best) { best = d; bt = t; }
+    }
+    const h = $("hover");
+    if (bt < 0) { h.style.display = "none"; return; }
+    h.textContent = `${Math.ceil(bt / 60)} min`;
+    h.style.left = (ev.originalEvent.clientX + 12) + "px"; h.style.top = (ev.originalEvent.clientY + 12) + "px";
+    h.style.display = "block";
+  });
+});
+map.on("mouseout", () => { $("hover").style.display = "none"; });
+
+// ------------------------------------------------------------------ ovládání
+function setMode(m, fetchNow = true) {
+  mode = m;
+  document.querySelectorAll("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m));
+  $("transit-opts").style.display = m === "transit" ? "block" : "none";
+  $("minutes").value = DEFAULT_MIN[m];
+  if (fetchNow) run();
+}
+
+function setOrigin(lat, lon) {
+  origin = [lat, lon];
+  $("coords").value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  if (!marker) {
+    marker = L.marker(origin, { draggable: true }).addTo(map);
+    marker.on("dragend", e => { const q = e.target.getLatLng(); setOrigin(q.lat, q.lng); });
+  } else marker.setLatLng(origin);
+  run();
+}
+
+async function init() {
+  meta = await (await fetch("data/meta.json")).json();
+  const modes = Object.keys(meta.modes);
+  if (meta.transit && modes.includes("walk")) modes.push("transit");
+  document.querySelectorAll("#modes button").forEach(b => { b.disabled = !modes.includes(b.dataset.mode); });
+  const g = meta.transit;
+  if (g) {
+    const today = new Date().toISOString().slice(0, 10);
+    $("date").min = g.from; $("date").max = g.to;
+    $("date").value = today >= g.from && today <= g.to ? today : g.from;
+    $("gtfs-note").textContent = `Jízdní řády: ${g.area}, platné ${g.from} – ${g.to}. Jinde se počítá jen chůze.`;
+  }
+  $("built").textContent = `Data z ${meta.built.slice(0, 10)}.`;
+  setMode(modes.includes("walk") ? "walk" : modes[0], false);
+  setStatus("Klikněte do mapy pro výběr výchozího bodu.");
+}
+
+map.on("click", e => setOrigin(e.latlng.lat, e.latlng.lng));
+document.querySelectorAll("#modes button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+$("minutes").addEventListener("change", recolor);
+["date", "time", "window", "samples", "percentile"].forEach(id => $(id).addEventListener("change", run));
+$("coords").addEventListener("change", () => {
+  const m = $("coords").value.match(/(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)/);
+  if (m) { map.setView([+m[1], +m[2]], Math.max(map.getZoom(), 13)); setOrigin(+m[1], +m[2]); }
+});
+init();
+</script>
+</body>
+</html>

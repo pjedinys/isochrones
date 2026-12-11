@@ -1,0 +1,261 @@
+"""GTFS (PID) -> kompaktní pole a jízdní řád pro konkrétní den ve tvaru pro RAPTOR.
+
+prepare(): jednorázově rozparsuje zip do data/gtfs/<feed>/feed.npz (~ sekundy načtení).
+Timetable.for_date(): vybere spoje platné v daný den (calendar + calendar_dates),
+přidá spoje z předchozího dne po půlnoci (časy > 24:00) a ranní spoje dne
+následujícího, seskupí je do vzorů (stejná posloupnost zastávek) a rozdělí vzory,
+kde by se spoje předjížděly (RAPTOR předpokládá, že se nepředjíždějí).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import zipfile
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import config as C
+
+DAY = 86400
+TRANSFER_SLACK_S = 60          # minimální rezerva na přestup
+NEXT_DAY_CUTOFF_S = 6 * 3600   # z následujícího dne bereme spoje odjíždějící do 6:00
+
+
+def _hms(s: pd.Series) -> np.ndarray:
+    parts = s.str.split(":", expand=True).astype(np.int32)
+    return (parts[0] * 3600 + parts[1] * 60 + parts[2]).to_numpy(np.int32)
+
+
+def _u(a) -> np.ndarray:
+    return np.asarray(pd.Series(a).fillna("").astype(str).to_numpy(), dtype=str)
+
+
+def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid") -> Path:
+    out = C.GTFS_DIR / feed
+    out.mkdir(parents=True, exist_ok=True)
+    z = zipfile.ZipFile(zip_path)
+
+    def rd(name, **kw):
+        return pd.read_csv(z.open(name), encoding="utf-8-sig", low_memory=False, **kw)
+
+    stops = rd("stops.txt", dtype={"stop_id": str, "parent_station": str, "stop_name": str})
+    routes = rd("routes.txt", dtype={"route_id": str, "route_short_name": str, "route_color": str})
+    trips = rd("trips.txt", dtype={"route_id": str, "service_id": str, "trip_id": str},
+               usecols=["route_id", "service_id", "trip_id"])
+    st = rd("stop_times.txt",
+            usecols=["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence",
+                     "pickup_type", "drop_off_type"],
+            dtype={"trip_id": str, "stop_id": str, "arrival_time": str, "departure_time": str})
+    cal = rd("calendar.txt", dtype={"service_id": str})
+    cdates = rd("calendar_dates.txt", dtype={"service_id": str})
+    transfers = rd("transfers.txt", dtype={"from_stop_id": str, "to_stop_id": str})
+    feed_info = rd("feed_info.txt", dtype=str)
+
+    # zastávky: jen ty, které se v jízdních řádech vyskytují
+    used = pd.Index(st["stop_id"].unique())
+    stops = stops[stops["stop_id"].isin(used)].reset_index(drop=True)
+    stop_idx = pd.Series(np.arange(len(stops)), index=stops["stop_id"])
+
+    route_idx = pd.Series(np.arange(len(routes)), index=routes["route_id"])
+    services = pd.Index(sorted(set(trips["service_id"]) | set(cal["service_id"]) | set(cdates["service_id"])))
+    trip_idx = pd.Series(np.arange(len(trips)), index=trips["trip_id"])
+
+    st["t"] = trip_idx.reindex(st["trip_id"]).to_numpy()
+    st = st.dropna(subset=["t"])
+    st = st.sort_values(["t", "stop_sequence"], kind="stable")
+    st_trip = st["t"].to_numpy(np.int32)
+    st_stop = stop_idx.reindex(st["stop_id"]).to_numpy(np.int32)
+    arr = st["arrival_time"].fillna(st["departure_time"])
+    dep = st["departure_time"].fillna(st["arrival_time"])
+    st_arr = _hms(arr)
+    st_dep = _hms(dep)
+    st_pick = st["pickup_type"].fillna(0).to_numpy(np.int8)
+    st_drop = st["drop_off_type"].fillna(0).to_numpy(np.int8)
+
+    trip_ptr = np.zeros(len(trips) + 1, np.int64)
+    np.add.at(trip_ptr, st_trip.astype(np.int64) + 1, 1)
+    trip_ptr = np.cumsum(trip_ptr)
+
+    days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    cal_svc = services.get_indexer(cal["service_id"]).astype(np.int32)
+    cal_days = cal[days].to_numpy(np.int8)
+    cal_start = cal["start_date"].to_numpy(np.int32)
+    cal_end = cal["end_date"].to_numpy(np.int32)
+    cd_svc = services.get_indexer(cdates["service_id"]).astype(np.int32)
+    cd_date = cdates["date"].to_numpy(np.int32)
+    cd_type = cdates["exception_type"].to_numpy(np.int8)
+
+    # minimální přestupní doba na téže zastávce (transfer_type 2)
+    min_tr = np.zeros(len(stops), np.int32)
+    t2 = transfers[(transfers["transfer_type"] == 2) & (transfers["from_stop_id"] == transfers["to_stop_id"])]
+    for sid, mt in zip(t2["from_stop_id"], t2["min_transfer_time"].fillna(0)):
+        if sid in stop_idx.index:
+            min_tr[stop_idx[sid]] = max(min_tr[stop_idx[sid]], int(mt))
+
+    np.savez_compressed(
+        out / "feed.npz",
+        stop_id=_u(stops["stop_id"]), stop_name=_u(stops["stop_name"]),
+        stop_lat=stops["stop_lat"].to_numpy(float), stop_lon=stops["stop_lon"].to_numpy(float),
+        stop_parent=_u(stops.get("parent_station")), stop_min_transfer=min_tr,
+        route_id=_u(routes["route_id"]), route_short=_u(routes["route_short_name"]),
+        route_type=routes["route_type"].to_numpy(np.int16), route_color=_u(routes["route_color"]),
+        trip_id=_u(trips["trip_id"]),
+        trip_route=route_idx.reindex(trips["route_id"]).to_numpy(np.int32),
+        trip_service=services.get_indexer(trips["service_id"]).astype(np.int32),
+        trip_ptr=trip_ptr, st_stop=st_stop, st_arr=st_arr, st_dep=st_dep,
+        st_pick=st_pick, st_drop=st_drop,
+        service_id=_u(services), cal_svc=cal_svc, cal_days=cal_days, cal_start=cal_start,
+        cal_end=cal_end, cd_svc=cd_svc, cd_date=cd_date, cd_type=cd_type,
+        feed_start=np.int32(feed_info["feed_start_date"].iloc[0]),
+        feed_end=np.int32(feed_info["feed_end_date"].iloc[0]),
+    )
+    print(f"GTFS {feed}: {len(stops):,} zastávek, {len(trips):,} spojů, {len(st_trip):,} zastavení, "
+          f"platnost {feed_info['feed_start_date'].iloc[0]}–{feed_info['feed_end_date'].iloc[0]}")
+    return out / "feed.npz"
+
+
+class Feed:
+    def __init__(self, feed: str = "pid"):
+        z = np.load(C.GTFS_DIR / feed / "feed.npz")
+        for k in z.files:
+            setattr(self, k, z[k])
+        self.n_stops = len(self.stop_id)
+
+    def active_services(self, date: dt.date) -> np.ndarray:
+        d = int(date.strftime("%Y%m%d"))
+        wd = date.weekday()
+        on = np.zeros(len(self.service_id), bool)
+        m = (self.cal_start <= d) & (d <= self.cal_end) & (self.cal_days[:, wd] == 1)
+        on[self.cal_svc[m]] = True
+        e = self.cd_date == d
+        on[self.cd_svc[e & (self.cd_type == 1)]] = True
+        on[self.cd_svc[e & (self.cd_type == 2)]] = False
+        return on
+
+    def valid_range(self) -> tuple[dt.date, dt.date]:
+        f = lambda v: dt.datetime.strptime(str(int(v)), "%Y%m%d").date()
+        return f(self.feed_start), f(self.feed_end)
+
+
+@dataclass
+class Timetable:
+    date: dt.date
+    n_stops: int
+    pat_stop_ptr: np.ndarray
+    pat_stops: np.ndarray
+    pat_trip_ptr: np.ndarray
+    pat_route: np.ndarray
+    trip_st_ptr: np.ndarray
+    trip_gtfs: np.ndarray
+    st_arr: np.ndarray
+    st_dep: np.ndarray
+    st_board: np.ndarray
+    st_alight: np.ndarray
+    sp_ptr: np.ndarray
+    sp_pat: np.ndarray
+    sp_pos: np.ndarray
+    slack: np.ndarray
+
+    @property
+    def n_patterns(self) -> int:
+        return len(self.pat_route)
+
+    @property
+    def n_trips(self) -> int:
+        return len(self.trip_gtfs)
+
+    @classmethod
+    def for_date(cls, feed: Feed, date: dt.date) -> "Timetable":
+        chosen = []  # (gtfs trip, offset s)
+        for off in (-1, 0, 1):
+            on = feed.active_services(date + dt.timedelta(days=off))
+            tr = np.flatnonzero(on[feed.trip_service])
+            first = feed.st_dep[feed.trip_ptr[tr]]
+            last = feed.st_arr[feed.trip_ptr[tr + 1] - 1]
+            if off == -1:
+                tr = tr[last >= DAY]
+            elif off == 1:
+                tr = tr[first < NEXT_DAY_CUTOFF_S]
+            chosen.append(np.column_stack([tr, np.full(len(tr), off * DAY)]))
+        chosen = np.concatenate(chosen)
+
+        groups: dict[bytes, list[int]] = {}
+        ptr = feed.trip_ptr
+        for i, (t, _) in enumerate(chosen):
+            key = feed.st_stop[ptr[t]:ptr[t + 1]].tobytes()
+            groups.setdefault(key, []).append(i)
+
+        pat_stops, pat_stop_ptr, pat_trip_ptr, pat_route = [], [0], [0], []
+        trip_gtfs, trip_st_ptr = [], [0]
+        arr_l, dep_l, board_l, alight_l = [], [], [], []
+        for key, members in groups.items():
+            stops = np.frombuffer(key, np.int32)
+            n = len(stops)
+            if n < 2:
+                continue
+            rows = []
+            for i in members:
+                t, off = chosen[i]
+                a = feed.st_arr[ptr[t]:ptr[t + 1]] + off
+                d = feed.st_dep[ptr[t]:ptr[t + 1]] + off
+                rows.append((d[0], t, a, d))
+            rows.sort(key=lambda r: (r[0], r[1]))
+            # rozdělení na podvzory bez předjíždění (greedy)
+            subs: list[list] = []
+            for r in rows:
+                for sub in subs:
+                    pa, pd_ = sub[-1][2], sub[-1][3]
+                    if np.all(r[2] >= pa) and np.all(r[3] >= pd_):
+                        sub.append(r)
+                        break
+                else:
+                    subs.append([r])
+            for sub in subs:
+                pat_stops.append(stops)
+                pat_stop_ptr.append(pat_stop_ptr[-1] + n)
+                pat_route.append(feed.trip_route[sub[0][1]])
+                for (_, t, a, d) in sub:
+                    trip_gtfs.append(t)
+                    arr_l.append(a)
+                    dep_l.append(d)
+                    board_l.append(feed.st_pick[ptr[t]:ptr[t + 1]] != 1)
+                    alight_l.append(feed.st_drop[ptr[t]:ptr[t + 1]] != 1)
+                    trip_st_ptr.append(trip_st_ptr[-1] + n)
+                pat_trip_ptr.append(pat_trip_ptr[-1] + len(sub))
+
+        pat_stops_a = np.concatenate(pat_stops).astype(np.int32)
+        pat_stop_ptr_a = np.asarray(pat_stop_ptr, np.int64)
+        n_pat = len(pat_route)
+        pat_of = np.repeat(np.arange(n_pat, dtype=np.int32), np.diff(pat_stop_ptr_a))
+        pos_of = (np.arange(len(pat_stops_a)) - np.repeat(pat_stop_ptr_a[:-1], np.diff(pat_stop_ptr_a))).astype(np.int32)
+        o = np.argsort(pat_stops_a, kind="stable")
+        sp_ptr = np.zeros(feed.n_stops + 1, np.int64)
+        np.add.at(sp_ptr, pat_stops_a.astype(np.int64) + 1, 1)
+        sp_ptr = np.cumsum(sp_ptr)
+        slack = np.maximum(feed.stop_min_transfer, TRANSFER_SLACK_S).astype(np.int32)
+        return cls(
+            date=date, n_stops=feed.n_stops,
+            pat_stop_ptr=pat_stop_ptr_a, pat_stops=pat_stops_a,
+            pat_trip_ptr=np.asarray(pat_trip_ptr, np.int64), pat_route=np.asarray(pat_route, np.int32),
+            trip_st_ptr=np.asarray(trip_st_ptr, np.int64), trip_gtfs=np.asarray(trip_gtfs, np.int32),
+            st_arr=np.concatenate(arr_l).astype(np.int32), st_dep=np.concatenate(dep_l).astype(np.int32),
+            st_board=np.concatenate(board_l), st_alight=np.concatenate(alight_l),
+            sp_ptr=sp_ptr, sp_pat=pat_of[o], sp_pos=pos_of[o], slack=slack,
+        )
+
+
+@lru_cache(maxsize=1)
+def load_feed(feed: str = "pid") -> Feed:
+    return Feed(feed)
+
+
+@lru_cache(maxsize=4)
+def timetable(date: dt.date, feed: str = "pid") -> Timetable:
+    return Timetable.for_date(load_feed(feed), date)
+
+
+if __name__ == "__main__":
+    prepare()

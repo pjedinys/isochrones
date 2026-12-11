@@ -1,0 +1,113 @@
+# Izochrony ČR
+
+Výpočet izochron (kam se z bodu dostanete za daný čas) nad otevřenými daty, se zaměřením na
+celou ČR. Pěšky, na kole, autem a MHD (jízdní řády PID). **Statická stránka pro GitHub Pages:**
+výpočet běží v prohlížeči (Web Worker), server není potřeba. Python (numba) data připraví a
+slouží jako referenční implementace, se kterou se výpočet v prohlížeči v testech porovnává.
+
+| Mód   | Data | Model |
+|-------|------|-------|
+| pěšky | OSM | 4,8 km/h, schody 2,6 km/h, respektuje `access`/`foot` |
+| kolo  | OSM | 12–18 km/h podle typu cesty a povrchu; na chodníku bez povolení se kolo vede (5 km/h), schody se nese (2 km/h); jednosměrky s výjimkou pro cyklisty |
+| auto  | OSM | `maxspeed` (nebo výchozí pro třídu silnice) × koeficient provozu (0,60 do 50 km/h, 0,75 do 90, 0,88 nad), +12 s na semafor, jednosměrky; na dálnici se nelze připojit z boku |
+| MHD   | GTFS PID + OSM | RAPTOR (max. 4 přestupy), docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
+
+U MHD se výpočet spustí pro několik odjezdů v okně (výchozí 5 odjezdů během 10 minut) a
+v každém místě se vezme zvolený percentil (medián). Izochrona tak nezávisí na tom, jestli
+zrovna jede spoj.
+
+## Instalace a spuštění
+
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m izochrony download        # OSM ČR (~950 MB, Geofabrik) + GTFS PID (~60 MB)
+.venv\Scripts\python -m izochrony gtfs            # předzpracování jízdních řádů (~10 s)
+.venv\Scripts\python -m izochrony build           # grafy chůze/kolo/auto pro celou ČR (~8 min)
+.venv\Scripts\python -m izochrony export          # statická stránka do site/ (~2 min, ~115 MB)
+.venv\Scripts\python serve.py --port 8000         # site/ na http://127.0.0.1:8000 (jako Pages)
+```
+
+`build` staví každý mód v samostatném procesu (celá ČR: chůze 12,6 mil. uzlů před kontrakcí,
+jinak by se nevešla do paměti). Po úpravě jen `web/` stačí `export --app-only`.
+
+Mapa kreslí **dosažené úseky ulic obarvené podle času** (u MHD ulice, kam se dojde od
+zastávek). Změna časových hranic jen přebarví mapu; výpočet se opakuje, až když je nejdelší
+čas větší než spočítaný.
+
+## GitHub Pages
+
+Workflow `.github/workflows/pages.yml` běží denně (jízdní řády PID platí jen ~2 týdny
+dopředu), při pushi do `main` a ručně. Grafy z OSM staví jednou týdně (nebo po změně kódu
+grafu) a mezi běhy je drží v cache; pak stáhne GTFS, vyexportuje `site/`, ověří shodu výpočtu
+v prohlížeči s Pythonem a nasadí. V nastavení repozitáře je potřeba
+*Settings → Pages → Source: GitHub Actions*.
+
+## Data stránky (`site/data`)
+
+Graf každého módu je rozdělený na dlaždice = listy kvadrantového stromu nad globálním
+Z-pořadím uzlů (husté město = malé dlaždice, venkov velké; max. 16 000 uzlů). Uzly dlaždice
+tvoří souvislý rozsah id, hrana míří na globální id. Prohlížeč stáhne jen dlaždice do
+vzdálenosti `čas × vmax` (u MHD i kolem dosažených zastávek) a drží je v paměti.
+
+| Soubor | Obsah |
+|---|---|
+| `meta.json` | módy, parametry, dny s jízdními řády |
+| `<mód>/index.json` | dlaždice `[první uzel, počet, x0, y0, x1, y1]`, `vmax` (m/s) |
+| `<mód>/t<i>.bin.gz` | `IT01`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici |
+| `transit/stops.bin.gz` | `TR01`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy |
+| `transit/tt-YYYYMMDD.bin.gz` | `TT01`: jízdní řád dne pro RAPTOR (vzory, spoje, časy od začátku spoje) |
+
+Formáty zapisuje `izochrony/export.py` a čte `web/worker.js`.
+
+## Jak to funguje
+
+1. **Graf** (`osm_graph.py`, `contract.py`): jeden průchod `.pbf` (pyosmium), hrany = úseky
+   cest, váha = sekundy podle profilu (`profiles.py`); největší silně souvislá komponenta.
+   Řetězce uzlů stupně 2 se zkontrahují (zvlášť čas tam a zpět – přesné, ověřeno proti
+   plnému grafu), nejdelší řetězec 100 m (auto 250 m).
+2. **Routing v prohlížeči** (`web/worker.js`): omezený multi-source Dijkstra nad dlaždicemi.
+3. **MHD**: jízdní řád dne (včetně nočních spojů předchozího dne po půlnoci, vzory bez
+   předjíždění) připraví `gtfs.py`; v prohlížeči RAPTOR a pěší odchod od zastávek, vzorky
+   odjezdů paralelně v pomocných workerech.
+4. **Kreslení** (`web/index.html`): vlastní canvas vrstva, úseky dávkově po barvách,
+   částečně dosažené úseky uříznuté přesně na limitu.
+
+Python verze téhož (`graph.py`, `raptor.py`, `transit.py`, `isochrone.py`) je reference;
+`tests/test_js_engine.py` spustí `worker.js` v Node nad exportem a porovná výsledky
+(rozdíl ≤ 0,05 min v kontrolních bodech, ≤ 0,1 % dosažených uzlů).
+
+## Rychlost (Staroměstské nám., data už v mezipaměti prohlížeče)
+
+| | výpočet | stažení při prvním dotazu |
+|---|---:|---:|
+| pěšky 30 min | 5–13 ms | 0,7 MB |
+| kolo 30 min | 30 ms | 2,4 MB |
+| auto 60 min | 46 ms | 6,8 MB |
+| auto 2 h (celá ČR) | ~180 ms | až 11,6 MB (celý graf auta) |
+| MHD 60 min, 5 odjezdů | ~200 ms | 4,7 MB |
+
+## Kontrolní časy (Staroměstské nám., pondělí 8:00)
+
+| Cíl | pěšky | kolo | auto | MHD (medián) |
+|---|---:|---:|---:|---:|
+| Muzeum | 16 | 8 | 8 | 13 |
+| Hlavní nádraží | 17 | 9 | 7 | 17 (pěšky je rychlejší) |
+| Letiště | – | 55 | 34 | 41 |
+| Zličín | – | 44 | 26 | 36 |
+| Černý Most | – | 47 | 27 | 34 |
+
+## Omezení a další kroky
+
+- Bez výškopisu: kolo a chůze do kopce jsou optimistické (Praha je kopcovitá) – doplnit
+  sklon z DMR 5G ČÚZK.
+- Auto bez reálné dopravy (otevřená data o rychlostech v ČR nejsou); koeficienty jsou
+  heuristika. Bez odbočovacích zákazů.
+- Stanice metra jako paušál 90 s; GTFS `pathways` PID nemají u většiny stanic časy.
+- MHD jen PID. Celostátní jízdní řády (CIS JŘ, formát JDF; vlaky SŽ ve formátu CZPTT) by šly
+  doplnit převodem do GTFS.
+- Počet obyvatel v dosahu: napojit síť obyvatel (GEOSTAT 2021, 1 km).
+- Export ploch (GeoJSON) je jen v Python části (`izochrony/polygons.py`), ne na stránce.
+
+Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID (otevřená data),
+podkladové mapy © OpenStreetMap, © ČÚZK.

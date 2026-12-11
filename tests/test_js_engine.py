@@ -1,0 +1,61 @@
+"""Výpočet v prohlížeči (web/worker.js, spuštěný v Node) musí dát totéž co Python engine.
+
+Potřebuje postavené grafy (data/graph/cz) a export (site/); jinak se přeskočí.
+Rozdíly vznikají jen zaokrouhlením při exportu (časy hran na 0,1 s, souřadnice na
+jednotky EPSG:3857), proto tolerance 0,05 min a 0,1 % dosažených uzlů.
+"""
+import datetime as dt
+import json
+import math
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+from izochrony import config as C
+from izochrony import isochrone as iso
+
+SITE = C.ROOT / "site"
+PROBES = [[50.0794, 14.4307], [50.0831, 14.4353], [50.1065, 14.2667], [50.0537, 14.2911],
+          [50.1093, 14.5776], [50.0311, 14.4905], [50.0755, 14.4378], [50.0911, 14.4012]]
+
+pytestmark = pytest.mark.skipif(
+    not (SITE / "data" / "meta.json").exists() or not (C.GRAPH_DIR / "cz" / "walk.npz").exists()
+    or shutil.which("node") is None,
+    reason="chybí export site/, grafy cz nebo Node")
+
+
+def _python(mode, lat, lon, minutes, dep=None):
+    job = iso.compute("cz", mode, lat, lon, minutes, dep, samples=5, window_min=10)
+    probes = []
+    for la, lo in PROBES:
+        nodes, d = job.g.nearest(lo, la, k=6, max_dist=300)
+        nodes, d = nodes[0], d[0]
+        ok = nodes >= 0
+        v = float(np.min(job.dist[nodes[ok]] + d[ok] * C.OFFNET_DETOUR / (C.WALK_KMH / 3.6))) / 60 if ok.any() else math.inf
+        probes.append(v)
+    return int(np.sum(job.dist[job.visited] <= job.budget)), probes
+
+
+def test_browser_engine_matches_python():
+    meta = json.loads((SITE / "data" / "meta.json").read_text(encoding="utf-8"))
+    cases = [("walk", 50.08755, 14.42115, 30), ("bike", 50.08755, 14.42115, 30),
+             ("car", 50.08755, 14.42115, 60), ("car", 49.1951, 16.6081, 45)]
+    queries = [{"lat": la, "lon": lo, "mode": m, "minutes": mi, "probes": PROBES} for m, la, lo, mi in cases]
+    dep = None
+    if "transit" in meta:
+        day = dt.date.fromisoformat(meta["transit"]["dates"][min(3, len(meta["transit"]["dates"]) - 1)])
+        dep = dt.datetime.combine(day, dt.time(8, 0))
+        cases.append(("transit", 50.08755, 14.42115, 60))
+        queries.append({"lat": 50.08755, "lon": 14.42115, "mode": "transit", "minutes": 60, "probes": PROBES,
+                        "date": day.isoformat(), "depS": 8 * 3600, "windowS": 600, "samples": 5, "percentile": 50})
+    res = subprocess.run(["node", str(C.ROOT / "tests" / "js_engine.mjs"), str(SITE), json.dumps(queries)],
+                         capture_output=True, text=True, check=True, timeout=600)
+    js = json.loads(res.stdout)
+    for (mode, lat, lon, minutes), r in zip(cases, js):
+        reached, probes = _python(mode, lat, lon, minutes, dep if mode == "transit" else None)
+        assert abs(r["reached"] - reached) <= max(5, reached * 0.001), (mode, r["reached"], reached)
+        for a, b in zip(r["probes"], probes):
+            a = math.inf if a is None else a
+            assert (math.isinf(a) and math.isinf(b)) or abs(a - b) <= 0.05, (mode, a, b)

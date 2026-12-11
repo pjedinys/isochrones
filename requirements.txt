@@ -1,0 +1,9 @@
+numpy>=2.0
+scipy>=1.13
+numba>=0.61
+osmium>=4.0
+shapely>=2.0
+pyproj>=3.6
+contourpy>=1.2
+pandas>=2.2
+pytest>=8

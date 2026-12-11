@@ -1,0 +1,91 @@
+# Postaví data a nasadí statickou stránku na GitHub Pages.
+# Denně kvůli jízdním řádům PID (platí jen ~2 týdny dopředu); grafy z OSM se staví
+# jednou týdně (nebo po změně kódu grafu) a mezi běhy se drží v cache.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      rebuild_graphs:
+        description: "Postavit grafy z čerstvého OSM i bez změny týdne"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalace
+        run: pip install -r requirements.txt
+
+      - name: Testy
+        run: python -m pytest -q tests
+
+      - name: Klíč cache grafů (ISO týden + kód grafu)
+        id: key
+        run: |
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache grafů
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: data/graph/cz
+          key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py') }}
+
+      - name: OSM a grafy (jen bez platné cache)
+        if: steps.cache.outputs.cache-hit != 'true' || inputs.rebuild_graphs
+        run: |
+          python -m izochrony download --what osm --force
+          python -m izochrony build --region cz
+          rm -f data/raw/czech-republic-latest.osm.pbf
+
+      - name: Jízdní řády PID
+        run: |
+          python -m izochrony download --what gtfs --force
+          python -m izochrony gtfs
+
+      - name: Export statické stránky
+        run: |
+          python -m izochrony export --region cz --out site
+          du -sh site site/data/*
+
+      - name: Výpočet v prohlížeči = Python reference (worker.js v Node)
+        run: python -m pytest -q tests/test_js_engine.py
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
