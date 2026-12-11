@@ -196,16 +196,19 @@ const worker = new Worker("worker.js");
 let reqId = 0;
 const pending = new Map();
 worker.onmessage = (ev) => {
-  const { id, progress, result, error } = ev.data, p = pending.get(id);
+  const { id, progress, partial, result, error } = ev.data, p = pending.get(id);
   if (!p) return;
-  if (progress) { if (id === reqId) setStatus(progress); return; }
+  if (progress) { if (id === reqId && !p.quiet) setStatus(progress); return; }
+  if (partial) { if (id === reqId && p.onPartial) p.onPartial(partial); return; }
   pending.delete(id);
   error ? p.reject(new Error(error)) : p.resolve(result);
 };
-function computeInWorker(q) {
+function computeInWorker(q, onPartial, quiet = false) {
   const id = ++reqId;
-  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); worker.postMessage({ id, q }); });
+  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject, onPartial, quiet }); worker.postMessage({ id, q }); });
 }
+// trvalá mezipaměť dat (sw.js); první návštěva ji jen naplní
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 // podíl úseku a->b dosažitelný do času T (a je dosažené dřív)
 function reachFrac(ta, tb, w, T) {
@@ -221,7 +224,9 @@ function readCuts() {
 
 function setStatus(msg, err = false) { $("status").textContent = msg; $("status").className = err ? "err" : ""; }
 
-async function run() {
+let busy = false, again = false;
+async function run(live = false) {
+  if (live && busy) { again = true; return; }   // při tažení počítat jen nejnovější polohu
   cuts = readCuts();
   if (!origin) { setStatus("Klikněte do mapy pro výběr výchozího bodu."); return; }
   if (!cuts.length) { setStatus("Zadejte aspoň jeden čas.", true); return; }
@@ -233,17 +238,20 @@ async function run() {
     Object.assign(q, { date: $("date").value, depS: h * 3600 + m * 60, windowS: +$("window").value * 60,
                        samples: +$("samples").value, percentile: +$("percentile").value });
   }
-  setStatus("Počítám…");
+  if (!live) setStatus("Počítám…");
   const id = reqId + 1;
+  busy = true;
+  const show = (r) => { data = r; const t0 = performance.now(); net._reset(); renderInfo({ draw: performance.now() - t0 }); };
   try {
-    const r = await computeInWorker(q);
-    if (id !== reqId) return;            // mezitím přišel novější dotaz
-    data = r;
-    const t0 = performance.now();
-    net._reset();
-    renderInfo({ draw: performance.now() - t0 });
+    const r = await computeInWorker(q, (pr) => {   // okolí hned, zbytek po dotažení dat
+      show(pr); setStatus("Zobrazeno okolí, dotahuji data pro celý dosah…");
+    }, live);
+    if (id === reqId) show(r);           // jinak mezitím přišel novější dotaz
   } catch (e) {
     if (id === reqId) setStatus(e.message, true);
+  } finally {
+    busy = false;
+    if (again) { again = false; run(true); }
   }
 }
 
@@ -309,6 +317,7 @@ function setMode(m, fetchNow = true) {
   document.querySelectorAll("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m));
   $("transit-opts").style.display = m === "transit" ? "block" : "none";
   $("minutes").value = DEFAULT_MIN[m];
+  if (m === "transit") worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value });
   if (fetchNow) run();
 }
 
@@ -317,6 +326,10 @@ function setOrigin(lat, lon) {
   $("coords").value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
   if (!marker) {
     marker = L.marker(origin, { draggable: true }).addTo(map);
+    marker.on("drag", e => {   // živě: data okolí už jsou načtená, výpočet trvá milisekundy
+      const q = e.target.getLatLng(); origin = [q.lat, q.lng];
+      $("coords").value = `${q.lat.toFixed(5)}, ${q.lng.toFixed(5)}`; run(true);
+    });
     marker.on("dragend", e => { const q = e.target.getLatLng(); setOrigin(q.lat, q.lng); });
   } else marker.setLatLng(origin);
   run();
@@ -342,7 +355,8 @@ async function init() {
 map.on("click", e => setOrigin(e.latlng.lat, e.latlng.lng));
 document.querySelectorAll("#modes button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
 $("minutes").addEventListener("change", recolor);
-["date", "time", "window", "samples", "percentile"].forEach(id => $(id).addEventListener("change", run));
+["date", "time", "window", "samples", "percentile"].forEach(id => $(id).addEventListener("change", () => run()));
+$("date").addEventListener("change", () => worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value }));
 $("coords").addEventListener("change", () => {
   const m = $("coords").value.match(/(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)/);
   if (m) { map.setView([+m[1], +m[2]], Math.max(map.getZoom(), 13)); setOrigin(+m[1], +m[2]); }

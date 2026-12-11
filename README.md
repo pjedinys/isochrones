@@ -54,7 +54,7 @@ vzdálenosti `čas × vmax` (u MHD i kolem dosažených zastávek) a drží je v
 |---|---|
 | `meta.json` | módy, parametry, dny s jízdními řády |
 | `<mód>/index.json` | dlaždice `[první uzel, počet, x0, y0, x1, y1]`, `vmax` (m/s) |
-| `<mód>/t<i>.bin.gz` | `IT01`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici |
+| `<mód>/t<i>.bin.gz?v=<verze>` | `IT01`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici |
 | `transit/stops.bin.gz` | `TR01`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy |
 | `transit/tt-YYYYMMDD.bin.gz` | `TT01`: jízdní řád dne pro RAPTOR (vzory, spoje, časy od začátku spoje) |
 
@@ -77,15 +77,29 @@ Python verze téhož (`graph.py`, `raptor.py`, `transit.py`, `isochrone.py`) je 
 `tests/test_js_engine.py` spustí `worker.js` v Node nad exportem a porovná výsledky
 (rozdíl ≤ 0,05 min v kontrolních bodech, ≤ 0,1 % dosažených uzlů).
 
-## Rychlost (Staroměstské nám., data už v mezipaměti prohlížeče)
+## Rychlost
+
+Výpočet s daty už v paměti (Staroměstské nám.) a objem dat při prvním dotazu v oblasti:
 
 | | výpočet | stažení při prvním dotazu |
 |---|---:|---:|
-| pěšky 30 min | 5–13 ms | 0,7 MB |
+| pěšky 30 min | 5–13 ms (při tažení značky ~11 ms) | 0,3–0,7 MB |
 | kolo 30 min | 30 ms | 2,4 MB |
-| auto 60 min | 46 ms | 6,8 MB |
-| auto 2 h (celá ČR) | ~180 ms | až 11,6 MB (celý graf auta) |
-| MHD 60 min, 5 odjezdů | ~200 ms | 4,7 MB |
+| auto 30 min | ~20 ms | 1,5 MB |
+| auto 60 min, Brno | ~40 ms | 2,5 MB |
+| auto 2 h (celá ČR) | ~180 ms | 8,1 MB |
+| MHD 60 min, 5 odjezdů | ~200 ms | 1,8–4,7 MB |
+
+Co k tomu přispívá:
+
+- **Načítání ve vlnách** (`worker.js: frontierTiles`): u auta se nejdřív načte okolí při
+  ~58 km/h a pak jen dlaždice, kam se z hranice načtené oblasti dá ještě stihnout dojet
+  (dolní mez času = čas na hranici + vzdálenost / vmax). Výsledek je přesný – opakuje se,
+  dokud mez nic nepřidá. Okolí se mezitím vykreslí jako průběžný výsledek.
+- **Trvalá mezipaměť** (`sw.js`): datové soubory mají v URL verzi sestavení, service worker je
+  vrací bez sítě; při nové verzi staré smaže.
+- **Předčtení**: výběr MHD na pozadí načte jízdní řád dne a nastartuje pomocné workery.
+- **Živé tažení**: posun značky přepočítává průběžně (vždy jen nejnovější poloha).
 
 ## Kontrolní časy (Staroměstské nám., pondělí 8:00)
 

@@ -8,7 +8,7 @@ const [, , siteDir, queriesJson] = process.argv;
 const queries = JSON.parse(queriesJson);
 
 globalThis.self = {};
-globalThis.fetch = async (url) => new Response(await readFile(join(siteDir, String(url))));
+globalThis.fetch = async (url) => new Response(await readFile(join(siteDir, String(url).split("?")[0])));
 const src = await readFile(new URL("../web/worker.js", import.meta.url), "utf8");
 const engine = new Function(src.replace('"use strict";', "") + "; return { compute };")();
 

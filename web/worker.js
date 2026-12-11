@@ -22,6 +22,12 @@ const toMerc = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Mat
 const scaleAt = (lat) => 1 / Math.cos(lat * Math.PI / 180);   // jednotek 3857 na 1 m
 
 let bytesLoaded = 0, loadMs = 0;   // stažená data a čas čekání na ně (za jeden výpočet)
+let VER = "";                       // verze dat (meta.built): součást URL -> neměnné soubory
+const dataUrl = (path) => `data/${path}` + (VER ? `?v=${encodeURIComponent(VER)}` : "");
+async function loadMeta() {
+  if (!META) { META = await (await fetch("data/meta.json", { cache: "no-cache" })).json(); VER = META.built; }
+  return META;
+}
 async function fetchBin(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`Nelze načíst ${url} (${r.status})`);
@@ -93,7 +99,7 @@ class IntList {
 // ---------------------------------------------------------------- graf po dlaždicích
 async function getMode(mode) {
   if (MODES[mode]) return MODES[mode];
-  const idx = await (await fetch(`data/${mode}/index.json`)).json();
+  const idx = await (await fetch(dataUrl(`${mode}/index.json`))).json();
   const nt = idx.tiles.length, starts = new Int32Array(nt);
   for (let i = 0; i < nt; i++) starts[i] = idx.tiles[i][0];
   const M = { mode, n: idx.n, vmax: idx.vmax, index: idx.tiles, starts, tiles: new Array(nt), pending: new Map(),
@@ -148,7 +154,7 @@ async function ensureTiles(M, ids) {
       if (M.tiles[i]) continue;
       let p = M.pending.get(i);
       if (!p) {
-        p = fetchBin(`data/${M.mode}/t${i}.bin.gz`).then(buf => { M.tiles[i] = parseTile(buf, M.index[i][0]); M.pending.delete(i); });
+        p = fetchBin(dataUrl(`${M.mode}/t${i}.bin.gz`)).then(buf => { M.tiles[i] = parseTile(buf, M.index[i][0]); M.pending.delete(i); });
         M.pending.set(i, p);
       }
       await p;
@@ -285,7 +291,7 @@ function buildResult(M, visited, budget, ox, oy, lat) {
 async function getStops() {
   if (STOPS) return STOPS;
   const t = performance.now();
-  const r = new Reader(await fetchBin("data/transit/stops.bin.gz"), "TR01");
+  const r = new Reader(await fetchBin(dataUrl("transit/stops.bin.gz")), "TR01");
   loadMs += performance.now() - t;
   const n = r.u32(), nfp = r.u32();
   STOPS = {
@@ -299,7 +305,7 @@ async function getStops() {
 async function getTT(date) {
   if (TT.has(date)) return TT.get(date);
   const tl = performance.now();
-  const r = new Reader(await fetchBin(`data/transit/tt-${date.replaceAll("-", "")}.bin.gz`), "TT01");
+  const r = new Reader(await fetchBin(dataUrl(`transit/tt-${date.replaceAll("-", "")}.bin.gz`)), "TT01");
   const nStops = r.u32(), nPat = r.u32(), nTrips = r.u32(), nSt = r.u32();
   loadMs += performance.now() - tl;
   const patStopPtr = r.arr(Uint32Array, nPat + 1), patStops = r.arr(Uint16Array, patStopPtr[nPat]);
@@ -422,7 +428,7 @@ function egressRemote(w, tiles, src, t, limit) {
   const jid = ++jobSeq;
   return new Promise((resolve, reject) => {
     w.jobs.set(jid, { resolve, reject });
-    w.postMessage({ cmd: "egress", jid, tiles, src, t, limit }, [src.buffer, t.buffer]);
+    w.postMessage({ cmd: "egress", jid, ver: VER, tiles, src, t, limit }, [src.buffer, t.buffer]);
   });
 }
 
@@ -502,54 +508,115 @@ async function transitTimes(W, srcN, srcT, mx, my, lat, depS, budget, samples, w
 }
 
 // ---------------------------------------------------------------- hlavní výpočet
-async function compute(q, say) {
+// Dlaždice, kam se z hranice načtené oblasti ještě dá stihnout dojet. Hranice = úseky
+// z dosažených uzlů do nenačtených dlaždic (souřadnice cíle jsou v tabulce cílů mimo
+// dlaždici). Dolní mez času do dlaždice = čas na konci úseku + vzdálenost k obálce / vmax.
+// Na nejkratší cestě k libovolnému nenačtenému uzlu je první výstup z načtené oblasti
+// spočítaný přesně (celá předchozí cesta je načtená), takže dokud se něco přidává,
+// výsledek není hotový – a když se nic nepřidá, je přesný.
+function frontierTiles(M, visited, budget, sc) {
+  const dist = M.dist, fx = [], fy = [], ft = [];
+  let T = null;
+  for (let i = 0; i < visited.length; i++) {
+    const u = visited[i], du = dist[u];
+    if (!(du <= budget)) continue;
+    if (!T || u < T.start || u >= T.start + T.n) T = M.tiles[tileOf(M, u)];
+    if (!T) continue;
+    const li = u - T.start;
+    for (let e = T.eptr[li]; e < T.eptr[li + 1]; e++) {
+      const k = T.extSlot[e];
+      if (k < 0) continue;
+      const tv = du + T.ws[e];
+      if (tv > budget || M.tiles[tileOf(M, T.tgt[e])]) continue;
+      fx.push(T.ex[k]); fy.push(T.ey[k]); ft.push(tv);
+    }
+  }
+  const out = [];
+  if (!fx.length) return out;
+  const inv = 1 / (sc * M.vmax);
+  for (let i = 0; i < M.index.length; i++) {
+    if (M.tiles[i]) continue;
+    const t = M.index[i];
+    for (let k = 0; k < fx.length; k++) {
+      const dx = Math.max(t[2] - fx[k], 0, fx[k] - t[4]), dy = Math.max(t[3] - fy[k], 0, fy[k] - t[5]);
+      if (ft[k] + Math.hypot(dx, dy) * inv <= budget) { out.push(i); break; }
+    }
+  }
+  return out;
+}
+
+function probesOf(M, q) {   // kontrolní časy do bodů (stejně jako Python reference v testech shody)
+  const v = META.params.walk_kmh / 3.6;
+  return q.probes.map(([la, lo]) => {
+    const [px, py] = toMerc(lo, la);
+    let best = INF;
+    for (const [u, d] of nearest(M, px, py, la, 6, 300)) best = Math.min(best, M.dist[u] + d * META.params.offnet_detour / v);
+    return best / 60;
+  });
+}
+
+// První vlna: u auta okolí při ~58 km/h (vmax je přes 110 km/h a mez by stáhla půl
+// republiky), další vlny jen dlaždice, které jsou z hranice ještě dosažitelné.
+const FIRST_WAVE_V = { car: 16 };
+
+async function compute(q, say, onPartial) {
   const t0 = performance.now();
   bytesLoaded = 0; loadMs = 0;
-  if (!META) META = await (await fetch("data/meta.json")).json();
+  await loadMeta();
   const graphMode = q.mode === "transit" ? "walk" : q.mode;
   const M = await getMode(graphMode);
   const budget = Math.round(q.minutes * 60), [mx, my] = toMerc(q.lon, q.lat), sc = scaleAt(q.lat);
-  // všechno, co je dosažitelné, leží do budget * vmax od výchozího bodu
-  const reach = (budget * M.vmax + META.params.snap_max_m + 200) * sc;
+  const pad = META.params.snap_max_m + 200;
+  const v1 = Math.min(M.vmax, FIRST_WAVE_V[graphMode] || M.vmax);
   say("Načítám síť…");
-  const nTiles = await ensureTiles(M, tilesNear(M, mx, my, reach));
-  const tLoad = performance.now();
+  let nTiles = await ensureTiles(M, tilesNear(M, mx, my, (budget * v1 + pad) * sc));
   const [srcN, srcT] = originSources(M, mx, my, q.lat);
-  const meta = { mode: q.mode, origin: [q.lon, q.lat], minutes: q.minutes };
-  let visited;
+  const meta = { mode: q.mode, origin: [q.lon, q.lat], minutes: q.minutes, waves: 1 };
+  let visited, tRoute = 0;
   if (q.mode === "transit") {
+    const tr = performance.now();
     const r = await transitTimes(M, srcN, srcT, mx, my, q.lat, q.depS, budget, q.samples, q.windowS, q.percentile,
                                  q.rounds || 5, q.date, say);
     visited = r.visited; Object.assign(meta, r.meta);
+    tRoute = performance.now() - tr;
   } else {
-    visited = dijkstra(M, srcN, srcT, budget);
+    for (;;) {
+      const tr = performance.now();
+      visited = dijkstra(M, srcN, srcT, budget);
+      const more = frontierTiles(M, visited, budget, sc);
+      tRoute += performance.now() - tr;
+      if (!more.length) break;
+      if (onPartial && meta.waves === 1) {   // okolí ukázat hned, zbytek dotáhnout
+        const pr = buildResult(M, visited, budget, mx, my, q.lat);
+        onPartial({ origin: [mx, my], budget, meta: { ...meta, partial: true, segments: pr.segments }, a: pr.a });
+      }
+      resetDist(M, visited);
+      say("Načítám další dosažitelné okolí…");
+      nTiles += await ensureTiles(M, more);
+      meta.waves++;
+    }
   }
-  const tRoute = performance.now();
-  if (q.probes) {   // kontrolní časy do bodů (stejně jako Python reference v testech shody)
-    const v = META.params.walk_kmh / 3.6;
-    meta.probes = q.probes.map(([la, lo]) => {
-      const [px, py] = toMerc(lo, la);
-      let best = INF;
-      for (const [u, d] of nearest(M, px, py, la, 6, 300)) best = Math.min(best, M.dist[u] + d * META.params.offnet_detour / v);
-      return best / 60;
-    });
-  }
+  if (q.probes) meta.probes = probesOf(M, q);
+  const tb = performance.now();
   const res = buildResult(M, visited, budget, mx, my, q.lat);
   resetDist(M, visited);
   const t1 = performance.now();
   Object.assign(meta, {
-    clipped: res.clipped, segments: res.segments, ms_total: Math.round(t1 - t0), ms_load: Math.round(loadMs), ms_compute: Math.round(t1 - t0 - loadMs),
-    ms_routing: Math.round(tRoute - tLoad), ms_build: Math.round(t1 - tRoute), kb_loaded: Math.round(bytesLoaded / 1024),
-    tiles_loaded: nTiles,
+    clipped: res.clipped, segments: res.segments, ms_total: Math.round(t1 - t0), ms_load: Math.round(loadMs),
+    ms_compute: Math.round(t1 - t0 - loadMs), ms_routing: Math.round(tRoute), ms_build: Math.round(t1 - tb),
+    kb_loaded: Math.round(bytesLoaded / 1024), tiles_loaded: nTiles,
   });
   return { origin: [mx, my], budget, meta, a: res.a };
 }
+
+const transfer = (r) => [r.a.nx.buffer, r.a.ny.buffer, r.a.nt.buffer, r.a.ea.buffer, r.a.eb.buffer, r.a.ew.buffer];
 
 self.onmessage = async (ev) => {
   const d = ev.data;
   if (d.cmd === "helper") { self.IS_HELPER = true; return; }
   if (d.cmd === "egress") {   // pomocný worker: jeden Dijkstra odchodu od zastávek
     try {
+      VER = d.ver || VER;
       const W = await getMode("walk");
       await ensureTiles(W, d.tiles);
       const vis = dijkstra(W, d.src, d.t, d.limit), ts = Float32Array.from(vis, u => W.dist[u]);
@@ -560,12 +627,28 @@ self.onmessage = async (ev) => {
     }
     return;
   }
+  if (d.cmd === "warm") {      // pomocný worker: předem načíst index pěší sítě
+    VER = d.ver || VER;
+    getMode("walk").catch(() => {});
+    return;
+  }
+  if (d.cmd === "prefetch") {  // na pozadí: jízdní řád dne, zastávky, pomocné workery
+    try {
+      await loadMeta();
+      if (d.what === "transit" && META.transit) {
+        const P = pool();
+        for (const w of P) w.postMessage({ cmd: "warm", ver: VER });
+        await Promise.all([getStops(), getTT(d.date || META.transit.dates[0]), getMode("walk")]);
+      }
+    } catch (e) { /* předčtení je jen optimalizace */ }
+    return;
+  }
   const { id, q } = d;
   const say = (text) => self.postMessage({ id, progress: text });
+  const partial = (r) => self.postMessage({ id, partial: r }, transfer(r));
   try {
-    const r = await compute(q, say);
-    const a = r.a;
-    self.postMessage({ id, result: r }, [a.nx.buffer, a.ny.buffer, a.nt.buffer, a.ea.buffer, a.eb.buffer, a.ew.buffer]);
+    const r = await compute(q, say, partial);
+    self.postMessage({ id, result: r }, transfer(r));
   } catch (e) {
     self.postMessage({ id, error: String(e && e.message || e) });
   }

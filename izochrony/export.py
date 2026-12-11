@@ -209,7 +209,7 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
     out = Path(out)
     data = out / "data"
     data.mkdir(parents=True, exist_ok=True)
-    for f in ("index.html", "worker.js"):
+    for f in ("index.html", "worker.js", "sw.js"):
         shutil.copy2(C.ROOT / "web" / f, out / f)
     (out / ".nojekyll").write_text("")
     if app_only:
