@@ -45,6 +45,18 @@ EXTENT = (1_300_000.0, 6_150_000.0, 2_150_000.0, 6_650_000.0)
 MAX_MINUTES = {"walk": 120, "bike": 120, "car": 180, "transit": 120}
 
 
+def _planes(a: np.ndarray) -> bytes:
+    """Bajtové roviny: nejdřív všechny nejnižší bajty, pak další… – gzip pak čísla zkomprimuje
+    o ~5 % líp (s rozdíly souřadnic celkem -11 až -12 % na dlaždici)."""
+    a = np.ascontiguousarray(a)
+    return a.view(np.uint8).reshape(-1, a.itemsize).T.tobytes()
+
+
+def _delta(v: np.ndarray, base: int) -> np.ndarray:
+    """Rozdíly po sobě jdoucích hodnot (první od `base`) – uzly jsou v Z-pořadí, rozdíly jsou malé."""
+    return np.diff(np.r_[np.int64(base), v.astype(np.int64)]).astype(np.int32)
+
+
 def _pad(b: bytes) -> bytes:
     return b + b"\0" * (-len(b) % 4)
 
@@ -176,12 +188,14 @@ def export_graph(region: str, mode: str, out: Path):
         tsrc = src[e0:e1]
         ext = np.flatnonzero((tdst < lo) | (tdst >= hi)).astype(np.uint32)
         flags = (0 if snap[lo:hi].all() else 1) | (2 if hide is not None else 0) | (4 if cls is not None else 0)
-        flags |= (8 if mid is not None else 0) | 16
+        flags |= (8 if mid is not None else 0) | 16 | 64
+        x0, y0 = int(x[lo:hi].min()), int(y[lo:hi].min())   # = obálka v index.json
+        # příznak 64: souřadnice jako rozdíly od rohu obálky, souřadnice/cíle/časy v bajtových rovinách
         parts = [b"IT02" + struct.pack("<IIII", hi - lo, e1 - e0, len(ext), flags),
-                 x[lo:hi].tobytes(), y[lo:hi].tobytes(),
+                 _planes(_delta(x[lo:hi], x0)), _planes(_delta(y[lo:hi], y0)),
                  np.diff(indptr[lo:hi + 1]).astype(np.uint8).tobytes(),
-                 (tdst - tsrc).astype(np.int32).tobytes(),
-                 w_ds[e0:e1].tobytes(),
+                 _planes((tdst - tsrc).astype(np.int32)),
+                 _planes(w_ds[e0:e1]),
                  ext.tobytes(), x[tdst[ext]].tobytes(), y[tdst[ext]].tobytes()]
         if flags & 1:
             parts.append(snap[lo:hi].astype(np.uint8).tobytes())
@@ -276,11 +290,12 @@ def _export_core(d: Path, tiles, tile_of, indptr, dst, w, ef, x, y, cfg) -> dict
         tgt = cd[e0:e1]
         ext = np.flatnonzero((tgt < lo) | (tgt >= hi)).astype(np.uint32)
         ce = cin[np.searchsorted(cin_dst, lo):np.searchsorted(cin_dst, hi)]
+        x0, y0 = int(x[lo:hi].min()), int(y[lo:hi].min())
         total += _gz(d / f"c{i}.bin.gz", [
-            b"CT01" + struct.pack("<IIII", len(nodes), e1 - e0, len(ext), 1),
-            (nodes - lo).astype(np.uint16).tobytes(), x[nodes].tobytes(), y[nodes].tobytes(),
+            b"CT01" + struct.pack("<IIII", len(nodes), e1 - e0, len(ext), 1 | 2),
+            (nodes - lo).astype(np.uint16).tobytes(), _planes(_delta(x[nodes], x0)), _planes(_delta(y[nodes], y0)),
             deg_all[nodes].astype(np.uint8).tobytes(),
-            (tgt - lo).astype(np.int32).tobytes(), w_ds[e0:e1].astype(np.uint16).tobytes(),
+            _planes((tgt - lo).astype(np.int32)), _planes(w_ds[e0:e1].astype(np.uint16)),
             cf[e0:e1].astype(np.uint8).tobytes(),
             ext.tobytes(), x[tgt[ext]].tobytes(), y[tgt[ext]].tobytes(),
             struct.pack("<I", len(ce)), cs[ce].astype(np.int32).tobytes(), (cd[ce] - lo).astype(np.uint16).tobytes(),
@@ -317,6 +332,18 @@ def export_transit(region: str, ranks: dict, out: Path):
         np.round(np.asarray(sx)).astype(np.int32).tobytes(), np.round(np.asarray(sy)).astype(np.int32).tobytes(),
         links.fp_ptr.astype(np.uint32).tobytes(), links.fp_to.astype(np.uint32).tobytes(),
         np.clip(links.fp_time, 0, 65535).astype(np.uint16).tobytes(), *acc_parts])
+    # názvy zastávek a linek (NM01) – načte se až s první trasou: zastávky, pak linky (číslo, druh, barva)
+    def strs(a):
+        return "\n".join(str(v) if v is not None and str(v) != "nan" else "" for v in a).encode("utf-8")
+
+    rtype = feed.route_type.astype(np.uint8)
+    rcolor = [("" if (c is None or str(c) in ("nan", "")) else str(c)) for c in feed.route_color] \
+        if feed.route_color is not None else [""] * len(rtype)
+    total += _gz(d / "names.bin.gz", [
+        b"NM01" + struct.pack("<II", feed.n_stops, len(rtype)),
+        struct.pack("<I", len(strs(feed.stop_name))), strs(feed.stop_name),
+        struct.pack("<I", len(strs(feed.route_short))), strs(feed.route_short),
+        rtype.tobytes(), struct.pack("<I", len(strs(rcolor))), strs(rcolor)])
     lo, hi = feed.valid_range()
     dates = []
     day = lo
@@ -340,10 +367,11 @@ def export_transit(region: str, ranks: dict, out: Path):
         # druh dopravy vzoru (route_type: 2 = vlak) – kolo s sebou jen do vlaku
         pat_type = feed.route_type[tt.pat_route].astype(np.uint8)
         total += _gz(d / f"tt-{day:%Y%m%d}.bin.gz", [
-            b"TT03" + struct.pack("<IIIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr), wide | 2),
+            b"TT03" + struct.pack("<IIIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr), wide | 2 | 4),
             tt.pat_stop_ptr.astype(np.uint32).tobytes(), tt.pat_stops.astype(np.uint32).tobytes(),
             tt.pat_trip_ptr.astype(np.uint32).tobytes(), t0_trip.astype(np.int32).tobytes(),
-            arr_off.astype(off_t).tobytes(), dep_off.astype(off_t).tobytes(), flags.tobytes(), pat_type.tobytes()])
+            arr_off.astype(off_t).tobytes(), dep_off.astype(off_t).tobytes(), flags.tobytes(), pat_type.tobytes(),
+            tt.pat_route.astype(np.uint32).tobytes()])   # příznak 4: linka vzoru (index do names.bin)
         dates.append(day.isoformat())
         day += dt.timedelta(days=1)
     print(f"  [transit] {feed.n_stops:,} zastávek, {len(dates)} dní, {total / 1e6:.1f} MB gz "

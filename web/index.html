@@ -55,6 +55,22 @@
     color: var(--ink); font: inherit; cursor: pointer; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 14px; }
   .hint.tight { margin-top: 6px; }
+  .routebox { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+  .routebox .sum { font-weight: 600; margin-bottom: 6px; }
+  .routebox ol { margin: 0; padding-left: 0; list-style: none; }
+  .routebox li { display: grid; grid-template-columns: 44px 1fr; gap: 6px; padding: 3px 0; border-top: 1px solid var(--line); }
+  .routebox li:first-child { border-top: 0; }
+  .routebox .tm { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .routebox .ln { display: inline-block; min-width: 22px; padding: 0 5px; border-radius: 4px; color: #fff; font-weight: 700;
+    text-align: center; margin-right: 4px; }
+  .routebox .x { float: right; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; }
+  .routebox .alt { display: flex; gap: 4px; margin: 6px 0; }
+  .routebox .alt button { flex: 1; padding: 3px 0; border: 1px solid var(--line); border-radius: 5px; background: var(--bg);
+    color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+  .routebox .alt button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .popbtn { display: block; width: 100%; margin: 4px 0; padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px;
+    background: #fff; cursor: pointer; font: 13px system-ui, sans-serif; text-align: left; }
+  .popbtn:hover { background: #eef4f9; }
   #layers { display: none; }
   .layer { display: grid; grid-template-columns: 22px auto 1fr 20px; gap: 8px; align-items: center; margin-top: 4px;
     padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-size: 13px; }
@@ -149,6 +165,7 @@
     <button id="share" class="link" title="Odkaz s výchozími body, způsoby dopravy, časy i výřezem mapy">Sdílet odkaz</button>
 
     <div id="status"></div>
+    <div id="route" class="routebox" hidden></div>
     <table id="legend"></table>
     <div class="hint">Barva úseku = čas, za který se na jeho konec dostanete. Vše se počítá přímo v prohlížeči; data sítě se stahují jen pro okolí, kam se lze dostat, a pak zůstávají v mezipaměti.</div>
     <div class="attr">Data © přispěvatelé OpenStreetMap (ODbL), jízdní řády © Ministerstvo dopravy (CIS JŘ), ROPID / PID a KORDIS JMK (otevřená data), výškopis a podklad © ČÚZK. <span id="built"></span></div>
@@ -163,7 +180,11 @@ const toMerc = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Mat
 const PALETTE = ["#0f9d58", "#7cb342", "#e6b800", "#f57c00", "#e53935", "#8e24aa", "#3949ab"];
 const DEFAULT_MIN = { walk: "10, 20, 30", bike: "10, 20, 30", car: "15, 30, 45, 60", transit: "15, 30, 45, 60" };
 // plynulé barvy: jeden horní čas (výpočet potřebuje mez), barva podle přesného času 0…T
-const CONT_MAX = { walk: 60, bike: 60, car: 120, transit: 90 };
+// plynulé barvy bez zadaného času: počítá se do štědré meze podle způsobu (auto a kolo přes jádro sítě
+// levně), stupnice barev se přizpůsobí nejdelšímu času, který je vidět v mapě
+const CONT_AUTO = { walk: 120, bike: 180, car: 300, transit: 120 };
+const NICE_MIN = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300];
+let viewScale = 0;   // minuty: horní mez stupnice podle výřezu
 const CONT_STOPS = ["#0f9d58", "#7cb342", "#e6b800", "#f57c00", "#e53935", "#8e24aa"];
 const CONT_N = 48;
 const CONT_LUT = (() => {
@@ -240,6 +261,19 @@ function draw(ctx, size, X) {
   const { nx, ny, nt, ea, eb, ew, eh, ec } = data.a;
   const paths = Array.from({ length: nb }, () => new Path2D());
   const { a, bx, by } = X;
+  let Tc = T;   // čas, který odpovídá poslední barvě
+  if (cont) {   // nejdelší čas mezi uzly ve výřezu -> "hezká" mez stupnice
+    let mx = 0;
+    for (let i = 0; i < nt.length; i++) {
+      const t = nt[i];
+      if (t > T || t <= mx) continue;
+      const x = a * nx[i] + bx, y = by - a * ny[i];
+      if (x >= 0 && x <= size.x && y >= 0 && y <= size.y) mx = t;
+    }
+    const sMin = NICE_MIN.find(v => v * 60 >= mx) || Math.ceil(mx / 3600) * 60;
+    Tc = Math.min(T, sMin * 60);
+    if (sMin !== viewScale) { viewScale = sMin; setTimeout(renderLegend, 0); }
+  }
   const major = data.meta.lod && X.z < data.meta.lod.z && ec;   // malé měřítko: jen hlavní silnice
   for (let e = 0, n = ea.length; e < n; e++) {
     if (eh && eh[e]) continue;          // souběžná čára (chodník podél silnice): nekreslit
@@ -254,7 +288,7 @@ function draw(ctx, size, X) {
       x2 = x1 + (x2 - x1) * f; y2 = y1 + (y2 - y1) * f; tc = T;
     }
     if ((x1 < -M && x2 < -M) || (x1 > W && x2 > W) || (y1 < -M && y2 < -M) || (y1 > H && y2 > H)) continue;
-    const p = paths[cont ? Math.min(CONT_N - 1, Math.floor(tc / T * CONT_N)) : bandOf(tc)];
+    const p = paths[cont ? Math.min(CONT_N - 1, Math.floor(tc / Tc * CONT_N)) : bandOf(tc)];
     p.moveTo(x1, y1); p.lineTo(x2, y2);
   }
   const z = X.z, lw = z <= 9 ? 0.7 : z <= 11 ? 1 : z <= 13 ? 1.6 : z <= 15 ? 2.6 : 3.6;
@@ -267,6 +301,12 @@ const worker = new Worker("worker.js");
 let reqId = 0;
 const pending = new Map();
 worker.onmessage = (ev) => {
+  if (ev.data.cid) {   // spojení výpočtů
+    const c = combines.get(ev.data.cid);
+    combines.delete(ev.data.cid);
+    if (c) ev.data.error ? c.reject(new Error(ev.data.error)) : c.resolve(ev.data.combined);
+    return;
+  }
   const { id, progress, partial, result, error } = ev.data, p = pending.get(id);
   if (!p) return;
   if (progress) { if (!p.quiet) setStatus(progress); return; }
@@ -289,9 +329,12 @@ function reachFrac(ta, tb, w, T) {
 }
 
 function readCuts() {
+  if (colorMode === "cont") {   // bez zadaného času: nejmenší mez z výpočtů (spojení má společný rozsah)
+    const ms = layers.filter(l => l.origin).map(l => CONT_AUTO[l.mode]);
+    return [ms.length ? Math.min(...ms) : CONT_AUTO.walk];
+  }
   const v = $("minutes").value.split(/[,; ]+/).map(Number).filter(x => x > 0);
-  const u = [...new Set(v)].sort((p, q) => p - q);
-  return colorMode === "cont" ? u.slice(-1) : u;
+  return [...new Set(v)].sort((p, q) => p - q);
 }
 
 function setStatus(msg, err = false) { $("status").textContent = msg; $("status").className = err ? "err" : ""; }
@@ -342,7 +385,7 @@ async function run(live = false) {
   if (!cuts.length) { setStatus("Zadejte aspoň jeden čas.", true); return; }
   const T = cuts[cuts.length - 1];
   for (const ly of ready) {
-    const maxMin = meta.params.max_minutes[ly.mode];
+    const maxMin = colorMode === "cont" ? CONT_AUTO[ly.mode] : meta.params.max_minutes[ly.mode];
     if (T > maxMin) { setStatus(`Nejdelší čas pro ${MODE_LABEL[ly.mode]} je ${maxMin} min.`, true); return; }
   }
   // stejné parametry jako jiný hotový výpočet -> převzít jeho výsledek
@@ -374,173 +417,36 @@ async function run(live = false) {
   }
 }
 
-function show() {
+let combineSeq = 0;
+const combines = new Map();
+function combineInWorker(rs, op) {   // spojení počítá worker (stránka mezitím nezamrzne); posílá kopie
+  const cid = ++combineSeq;
+  const plain = rs.map(r => ({ origin: r.origin, budget: r.budget, meta: r.meta, parts: r.parts, a: r.a }));
+  return new Promise((resolve, reject) => { combines.set(cid, { resolve, reject }); worker.postMessage({ cmd: "combine", cid, rs: plain, op }); });
+}
+async function show() {
   saveHash();
+  if (routePts.length && routeKey && routeKey !== keyOf(cur())) clearRoute();
   const rs = layers.filter(ly => ly.origin && ly.result).map(ly => ly.result);
   if (!rs.length) { data = null; net._reset(); $("legend").innerHTML = ""; return; }
-  const t0 = performance.now();
-  data = rs.length === 1 ? rs[0] : combine(rs, combineOp);
+  const t0 = performance.now(), seq = combineSeq + 1;
+  let d = rs[0];
+  if (rs.length > 1) {
+    try { d = await combineInWorker(rs, combineOp); } catch (e) { setStatus(e.message, true); return; }
+    if (seq !== combineSeq) return;   // mezitím přišlo novější spojení
+  }
+  data = d;
   const t1 = performance.now();
   net._reset();
   renderInfo({ draw: performance.now() - t1, combine: t1 - t0 });
-}
-
-// Spojení výsledků po uzlech. Čas výpočtu j v uzlu výpočtu i: na stejné síti jen týž uzel
-// (přesně); na jiné síti (auto × pěšky) blízké dosažené uzly (40 m, u auta 150 m) + chůze k nim.
-// Úseky, které jsou na stejné síti ve dvou výpočtech, se kreslí jen jednou.
-const NETS = ["walk", "bike", "car"], NEAR_M = [40, 40, 150];   // m: dohledání uzlu jiné sítě
-function lodOf(rs) {
-  const l = rs.map(r => r.meta.lod).filter(Boolean);
-  return l.length ? { z: Math.min(...l.map(x => x.z)), coarse: l.reduce((p, x) => p + x.coarse, 0) } : undefined;
-}
-function combine(rs, op) {
-  const P = meta.params, lat = rs[0].meta.origin[1], sc = 1 / Math.cos(lat * Math.PI / 180);
-  const cost = P.offnet_detour / (P.walk_kmh / 3.6) / sc;   // s chůze na jednotku 3857
-  const K = rs.length;
-  let N = 0, E = 0;
-  for (const r of rs) { N += r.a.nx.length; E += r.a.ea.length; }
-  const X = new Float64Array(N), Y = new Float64Array(N), Tn = new Float64Array(N);
-  const NET = new Uint8Array(N), LAY = new Uint8Array(N), base = [], netsOf = new Uint8Array(K);
-  let off = 0;
-  rs.forEach((r, li) => {
-    base.push(off);
-    const [ox, oy] = r.origin, a = r.a, n = a.nx.length, parts = r.parts || [{ net: r.meta.mode === "transit" ? "walk" : r.meta.mode, nodes: n }];
-    let pi = 0, pEnd = parts[0].nodes;
-    for (let i = 0; i < n; i++) {
-      while (i >= pEnd && pi < parts.length - 1) pEnd += parts[++pi].nodes;
-      const k = off + i, net = NETS.indexOf(parts[pi].net);
-      X[k] = Math.round(a.nx[i] + ox); Y[k] = Math.round(a.ny[i] + oy);
-      Tn[k] = a.nt[i] === 65535 ? Infinity : a.nt[i];
-      NET[k] = net; LAY[k] = li; netsOf[li] |= 1 << net;
-    }
-    off += n;
-  });
-  // přesná shoda: (výpočet, síť, souřadnice) -> čas; jen dosažené uzly
-  let hs = 1; while (hs < 2 * N) hs <<= 1;
-  const mask = hs - 1, hKey = new Int32Array(hs).fill(-1), hX = new Float64Array(hs), hY = new Float64Array(hs), hT = new Float64Array(hs);
-  const hashXY = (x, y, tag) => (Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663) ^ Math.imul(tag, 83492791)) & mask;
-  for (let k = 0; k < N; k++) {
-    if (Tn[k] === Infinity) continue;
-    const tag = LAY[k] * 8 + NET[k];
-    let h = hashXY(X[k], Y[k], tag);
-    while (hKey[h] >= 0 && !(hKey[h] === tag && hX[h] === X[k] && hY[h] === Y[k])) h = (h + 1) & mask;
-    if (hKey[h] < 0 || Tn[k] < hT[h]) { hKey[h] = tag; hX[h] = X[k]; hY[h] = Y[k]; hT[h] = Tn[k]; }
-  }
-  const exact = (j, net, x, y) => {
-    const tag = j * 8 + net;
-    for (let h = hashXY(x, y, tag); hKey[h] >= 0; h = (h + 1) & mask)
-      if (hKey[h] === tag && hX[h] === x && hY[h] === y) return hT[h];
-    return Infinity;
-  };
-  // blízké uzly jiné sítě: mřížka zvlášť pro každý výpočet a síť, poloměr podle hustoty
-  // cílové sítě (uzly auta jsou po zjednodušení řetězců až 250 m od sebe, pěší husté)
-  const mixed = netsOf.some(m => m !== netsOf[0] || (m & (m - 1)));
-  const grids = [];   // grids[j * 3 + net] = { R, R2, head, mask }
-  const gNext = mixed ? new Int32Array(N) : null;
-  const hashC = (cx, cy, mask) => (Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663)) & mask;
-  if (mixed) {
-    const cnt = new Int32Array(K * 3);
-    for (let k = 0; k < N; k++) if (Tn[k] !== Infinity) cnt[LAY[k] * 3 + NET[k]]++;
-    for (let g = 0; g < K * 3; g++) {
-      if (!cnt[g]) continue;
-      const R = NEAR_M[g % 3] * sc;   // buňka R × R, prohledá se 3 × 3 (jemnější mřížka změřena pomalejší)
-      let size = 1; while (size < 2 * cnt[g]) size <<= 1;
-      grids[g] = { R, R2: R * R, c: R, head: new Int32Array(size).fill(-1), mask: size - 1 };
-    }
-    for (let k = 0; k < N; k++) {
-      if (Tn[k] === Infinity) continue;
-      const G = grids[LAY[k] * 3 + NET[k]], h = hashC(Math.floor(X[k] / G.c), Math.floor(Y[k] / G.c), G.mask);
-      gNext[k] = G.head[h]; G.head[h] = k;
-    }
-  }
-  // nejmenší čas do (x, y) přes uzly výpočtu j na jiné síti; kandidáty >= cap přeskočí,
-  // skončí, jakmile najde hodnotu <= stop ("zároveň" potřebuje jen vědět, že j stihne dřív)
-  const near = (j, net, x, y, cap, stop) => {
-    let best = cap;
-    for (let n = 0; n < 3; n++) {
-      const G = grids[j * 3 + n];
-      if (n === net || !G) continue;
-      const cx = Math.floor(x / G.c), cy = Math.floor(y / G.c);
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        for (let q = G.head[hashC(cx + dx, cy + dy, G.mask)]; q >= 0; q = gNext[q]) {
-          if (Tn[q] >= best) continue;
-          const ex = X[q] - x, ey = Y[q] - y, d2 = ex * ex + ey * ey;
-          if (d2 <= G.R2) {
-            const t = Tn[q] + Math.sqrt(d2) * cost;
-            if (t < best) { best = t; if (best <= stop) return best; }
-          }
-        }
-      }
-    }
-    return best;
-  };
-  const [o0x, o0y] = rs[0].origin, any = op === "any";
-  const nx = new Float32Array(N), ny = new Float32Array(N), nt = new Uint16Array(N);
-  const budget = Math.min(...rs.map(r => r.budget));
-  for (let k = 0; k < N; k++) {
-    let t = Tn[k];
-    const i = LAY[k], net = NET[k], x = X[k], y = Y[k];
-    for (let j = 0; j < K; j++) {
-      if (j === i) continue;
-      if (any) {
-        const te = exact(j, net, x, y);
-        if (te < t) t = te;
-        if (mixed && (netsOf[j] & ~(1 << net))) t = near(j, net, x, y, t, -1);
-      } else {
-        if (t > budget) { t = Infinity; break; }   // "zároveň" mimo dosah aspoň jednoho
-        let tj = exact(j, net, x, y);
-        if (tj > t && mixed && (netsOf[j] & ~(1 << net))) tj = near(j, net, x, y, tj, t);
-        if (tj > t) t = tj;
-      }
-    }
-    nx[k] = X[k] - o0x; ny[k] = Y[k] - o0y;
-    nt[k] = t === Infinity ? 65535 : Math.min(65534, Math.ceil(t));
-  }
-  // úseky; stejný úsek téže sítě z dalšího výpočtu skrýt (kreslil by se dvakrát)
-  const ea = new Uint32Array(E), eb = new Uint32Array(E), ew = new Uint16Array(E), eh = new Uint8Array(E), ec = new Uint8Array(E);
-  let es = 1; while (es < 2 * E) es <<= 1;
-  const emask = es - 1, eP = new Int32Array(es).fill(-1), eQ = new Int32Array(es);   // kanonické konce
-  let e0 = 0;
-  rs.forEach((r, li) => {
-    const a = r.a, b0 = base[li];
-    for (let e = 0; e < a.ea.length; e++) {
-      let u = a.ea[e] + b0, v = a.eb[e] + b0;
-      if (nt[v] < nt[u]) { const w = u; u = v; v = w; }   // kreslení čeká dřív dosažený konec jako první
-      ea[e0] = u; eb[e0] = v; ew[e0] = a.ew[e]; eh[e0] = a.eh[e]; ec[e0] = a.ec ? a.ec[e] : 1;
-      if (K > 1 && !eh[e0] && nt[u] !== 65535) {
-        // klíč úseku bez směru: souřadnice obou konců a síť
-        let p = u, q = v;
-        if (X[v] < X[u] || (X[v] === X[u] && Y[v] < Y[u])) { p = v; q = u; }
-        const xp = X[p], yp = Y[p], xq = X[q], yq = Y[q], nn = NET[u];
-        let h = (Math.imul(xp | 0, 73856093) ^ Math.imul(yp | 0, 19349663) ^ Math.imul(xq | 0, 83492791) ^
-                 Math.imul(yq | 0, -1640531535) ^ nn) & emask;
-        for (;;) {
-          const fp = eP[h];
-          if (fp < 0) { eP[h] = p; eQ[h] = q; break; }
-          const fq = eQ[h];
-          if (X[fp] === xp && Y[fp] === yp && X[fq] === xq && Y[fq] === yq && NET[fp] === nn) {
-            if (LAY[fp] !== li) eh[e0] = 1;
-            break;
-          }
-          h = (h + 1) & emask;
-        }
-      }
-      e0++;
-    }
-  });
-  return {
-    origin: rs[0].origin, budget,
-    meta: { combined: true, op, mixed, origin: rs[0].meta.origin, layers: rs.map(r => r.meta),
-            clipped: rs.some(r => r.meta.clipped), lod: lodOf(rs) },
-    a: { nx, ny, nt, ea, eb, ew, eh, ec },
-  };
 }
 
 // jen přebarvit; nový výpočet jen když nejdelší čas přesáhne spočítaný rozsah
 function recolor() {
   saveHash();
   cuts = readCuts();
-  if (!data || !cuts.length) return;
+  if (!cuts.length) return;
+  if (!data) { run(); return; }   // první výpočet ještě běží s jinými parametry
   const T = cuts[cuts.length - 1];
   if (layers.some(ly => ly.origin && !fresh(ly, T))) { run(); return; }
   const t0 = performance.now(); net._reset();
@@ -560,6 +466,15 @@ function transitInfo(m) {
   return s;
 }
 
+// plynulá stupnice: 0 až nejdelší čas ve výřezu (mění se s posunem a přiblížením mapy)
+function renderLegend() {
+  if (colorMode !== "cont" || !data) return;
+  const S = viewScale || cuts[cuts.length - 1], B = cuts[cuts.length - 1];
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => `<span>${Math.round(S * f)}</span>`).join("");
+  $("legend").innerHTML = `<tr><td><div class="grad" style="background:linear-gradient(to right,${CONT_STOPS.join(",")})"></div>` +
+    `<div class="ticks">${ticks}</div><div class="total">minuty, stupnice podle výřezu mapy (počítá se do ${B} min)</div></td></tr>`;
+}
+
 function renderInfo(tm) {
   const m = data.meta, k = Math.cos(m.origin[1] * Math.PI / 180) / 1000;  // Mercator -> km
   const { nx, ny, nt, ea, eb, ew, eh } = data.a, len = new Float64Array(cuts.length), T = cuts[cuts.length - 1] * 60;
@@ -574,10 +489,7 @@ function renderInfo(tm) {
   const noKm = m.mixed || !!m.lod;
   const km = (v) => noKm ? "" : `${v.toLocaleString("cs-CZ", { maximumFractionDigits: 0 })} km ulic`;
   if (colorMode === "cont") {
-    const Tm = cuts[cuts.length - 1], total = len.reduce((p, q) => p + q, 0);
-    const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => `<span>${Math.round(Tm * f)}</span>`).join("");
-    $("legend").innerHTML = `<tr><td><div class="grad" style="background:linear-gradient(to right,${CONT_STOPS.join(",")})"></div>` +
-      `<div class="ticks">${ticks}</div><div class="total">do ${Tm} min${noKm ? "" : ": " + km(total)}</div></td></tr>`;
+    renderLegend();
   } else {
     let cum = 0;
     $("legend").innerHTML = cuts.map((c, i) => {
@@ -613,18 +525,24 @@ function renderInfo(tm) {
 }
 
 // ------------------------------------------------------------------ najetí myší: čas v nejbližším bodě
+// čas nejbližšího dosaženého uzlu do 12 px od bodu (pixely kontejneru mapy), jinak -1
+function timeAt(p) {
+  if (!data) return -1;
+  const X = net._xform(), T = cuts[cuts.length - 1] * 60;
+  const { nx, ny, nt } = data.a; let best = 144, bt = -1;
+  for (let i = 0; i < nt.length; i++) {
+    const t = nt[i]; if (t > T) continue;
+    const dx = X.a * nx[i] + X.bx - p.x, dy = X.by - X.a * ny[i] - p.y, d = dx * dx + dy * dy;
+    if (d < best) { best = d; bt = t; }
+  }
+  return bt;
+}
 let hoverReq = 0;
 map.on("mousemove", (ev) => {
   if (!data || hoverReq) return;
   hoverReq = requestAnimationFrame(() => {
     hoverReq = 0;
-    const X = net._xform(), p = map.mouseEventToContainerPoint(ev.originalEvent), T = cuts[cuts.length - 1] * 60;
-    const { nx, ny, nt } = data.a; let best = 144, bt = -1;   // 12 px
-    for (let i = 0; i < nt.length; i++) {
-      const t = nt[i]; if (t > T) continue;
-      const dx = X.a * nx[i] + X.bx - p.x, dy = X.by - X.a * ny[i] - p.y, d = dx * dx + dy * dy;
-      if (d < best) { best = d; bt = t; }
-    }
+    const bt = timeAt(map.mouseEventToContainerPoint(ev.originalEvent));
     const h = $("hover");
     if (bt < 0) { h.style.display = "none"; return; }
     h.textContent = `${Math.ceil(bt / 60)} min`;
@@ -633,6 +551,134 @@ map.on("mousemove", (ev) => {
   });
 });
 map.on("mouseout", () => { $("hover").style.display = "none"; });
+
+// ------------------------------------------------------------------ trasy
+const routeLayer = L.layerGroup().addTo(map);
+let routeSeq = 0, routeKey = "", routeTarget = null, routeData = null, routeAlt = "mid";
+let routePts = [];   // body trasy po výchozím bodu (cíl a mezizastávky – navigace)
+const toWgs = (x, y) => [(2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * 180 / Math.PI, x / R * 180 / Math.PI];
+const ROAD_LABEL = { walk: "pěšky", bike: "kolem", car: "autem" };
+const VEH_COLOR = { 0: "#c62828", 1: "#2e7d32", 2: "#283593", 3: "#1565c0", 11: "#6a1b9a", 7: "#6d4c41", 4: "#00838f" };
+const legColor = (l) => l.route ? (l.route.color ? "#" + l.route.color : VEH_COLOR[l.route.type] || "#455a64")
+                                 : { walk: "#5f6b73", bike: "#1e88e5", car: "#1f5f8b" }[l.mode] || "#455a64";
+const hm = (s) => { s = Math.round(s / 60) * 60; return `${String(Math.floor(s / 3600) % 24).padStart(2, "0")}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`; };
+const mins = (s) => `${Math.max(1, Math.round(s / 60))} min`;
+const kmTxt = (m) => m >= 1000 ? `${(m / 1000).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} km` : `${Math.round(m / 10) * 10} m`;
+
+function routeMenu(ll) {
+  const div = document.createElement("div");
+  div.innerHTML = (routePts.length ? `<button class="popbtn" data-c="1">Pokračovat sem (další zastávka)</button>` : "") +
+    `<button class="popbtn" data-r="1">${routePts.length ? "Nová trasa sem" : "Trasa sem"}</button>` +
+    `<button class="popbtn" data-o="1">Výchozí bod sem</button>`;
+  const pop = L.popup({ closeButton: false }).setLatLng(ll).setContent(div).openOn(map);
+  const c = div.querySelector("[data-c]");
+  if (c) c.onclick = () => { map.closePopup(pop); routePts.push([ll.lat, ll.lng]); computeRoute(); };
+  div.querySelector("[data-r]").onclick = () => { map.closePopup(pop); showRoute([ll.lat, ll.lng]); };
+  div.querySelector("[data-o]").onclick = () => { map.closePopup(pop); clearRoute(); setOrigin(ll.lat, ll.lng); };
+}
+
+function routeInWorker(q, target) {
+  const id = ++reqId;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject, quiet: true });
+    worker.postMessage({ id, q, chan: "route", cmd: "route", target });
+  });
+}
+
+function showRoute(target, alt = routeAlt) {
+  routePts = [target]; routeAlt = alt;
+  return computeRoute();
+}
+
+// Trasa přes všechny body: první úsek z výchozího bodu podle výpočtu (u MHD zvolený odjezd z okna),
+// další úseky samostatně (navigace) – u MHD s odjezdem v čase příjezdu na předchozí bod.
+async function computeRoute() {
+  const ly = cur();
+  if (!ly.origin || !routePts.length) return;
+  const seq = ++routeSeq;
+  routeTarget = routePts[routePts.length - 1]; routeKey = keyOf(ly);
+  saveHash();
+  $("route").hidden = false;
+  $("route").innerHTML = "Hledám trasu…";
+  try {
+    const q0 = queryOf(ly, cuts[cuts.length - 1]);
+    q0.alt = routeAlt;
+    const parts = [await routeInWorker(q0, routePts[0])];
+    for (let i = 1; i < routePts.length; i++) {
+      if (seq !== routeSeq) return;
+      $("route").innerHTML = `Hledám trasu… (úsek ${i + 1} z ${routePts.length})`;
+      const prev = parts[i - 1], q = { ...q0, nav: true, from: routePts[i - 1] };
+      if (q.mode === "transit") q.depS = Math.round(prev.arrive !== undefined ? prev.arrive : q0.depS + prev.total);
+      parts.push(await routeInWorker(q, routePts[i]));
+    }
+    if (seq !== routeSeq) return;
+    const r = parts.length === 1 ? parts[0] : {
+      kind: parts.every(p => p.kind === "road") ? "road" : "transit", nav: true, total: parts.reduce((a, p) => a + p.total, 0),
+      depart: parts[0].depart, arrive: parts[parts.length - 1].arrive, alts: parts[0].alts, parts,
+      legs: parts.flatMap((p, i) => i ? [{ sep: i }, ...p.legs] : p.legs),
+    };
+    routeData = r;
+    drawRoute(r);
+    describeRoute(r);
+  } catch (e) {
+    if (seq !== routeSeq) return;
+    $("route").innerHTML = `<button class="x" title="Zavřít">×</button><span class="err">${e.message}</span>`;
+    $("route").querySelector(".x").onclick = clearRoute;
+  }
+}
+
+function clearRoute() {
+  routeSeq++; routeData = null; routeTarget = null; routePts = [];
+  routeLayer.clearLayers();
+  $("route").hidden = true;
+  saveHash();
+}
+
+function drawRoute(r) {
+  routeLayer.clearLayers();
+  routePts.slice(0, -1).forEach((pt, i) => L.circleMarker(pt, { radius: 5, color: "#fff", weight: 2, fillColor: "#fb8c00",
+                                                               fillOpacity: 1 }).bindTooltip(`zastávka ${i + 1}`).addTo(routeLayer));
+  for (const leg of r.legs) {
+    if (!leg.line || leg.line.length < 2) continue;
+    const ll = leg.line.map(([x, y]) => toWgs(x, y)), walk = !leg.route && leg.mode === "walk";
+    L.polyline(ll, { color: "#ffffff", weight: walk ? 6 : 9, opacity: 0.9, interactive: false }).addTo(routeLayer);
+    L.polyline(ll, { color: legColor(leg), weight: walk ? 4 : 6, opacity: 1, dashArray: walk ? "1 7" : null,
+                     lineCap: "round", interactive: false }).addTo(routeLayer);
+  }
+  const t = r.legs[r.legs.length - 1].line;
+  if (t && t.length) L.circleMarker(toWgs(...t[t.length - 1]), { radius: 6, color: "#fff", weight: 2, fillColor: "#e53935", fillOpacity: 1 }).addTo(routeLayer);
+}
+
+function describeRoute(r) {
+  const box = $("route");
+  let h = `<button class="x" title="Zavřít trasu">×</button><div class="sum">Trasa: ${mins(r.total)}`;
+  if (r.kind === "road") {
+    const dist = r.legs.reduce((a, l) => a + (l.dist || 0), 0), L0 = r.legs.find(l => l.mode);
+    h += `, ${kmTxt(dist)} ${ROAD_LABEL[L0.mode] || ""}</div>`;
+    if (r.parts) h += "<ol>" + r.parts.map((p, i) => `<li><span class="tm">${i + 1}.</span><span>${i ? `zastávka ${i} → ` : ""}` +
+      `${i === r.parts.length - 1 ? "cíl" : `zastávka ${i + 1}`}: ${mins(p.total)}, ${kmTxt(p.legs[0].dist)}</span></li>`).join("") + "</ol>";
+  } else {
+    h += `${r.depart !== undefined ? `, odjezd ${hm(r.depart)}, příjezd ${hm(r.arrive)}` : ""}</div>`;
+    if (r.alts) {
+      h += `<div class="alt">` + [["best", "nejlepší odjezd"], ["mid", "obvyklý"], ["worst", "nejhorší"]]
+        .map(([k, t]) => `<button data-alt="${k}" aria-pressed="${k === routeAlt}">${t}</button>`).join("") + `</div>`;
+    }
+    h += "<ol>" + r.legs.map(l => {
+      if (l.sep) return `<li><span class="tm"></span><span><b>zastávka ${l.sep}</b></span></li>`;
+      if (l.route) {
+        return `<li><span class="tm">${hm(l.t0)}</span><span><span class="ln" style="background:${legColor(l)}">${l.route.name}</span>` +
+               `${l.from} → ${l.to} <span class="tm">(${l.stops} zast., ${hm(l.t1)})</span></span></li>`;
+      }
+      const what = { walk: "pěšky", bike: "kolem", car: "autem" }[l.mode] || l.mode;
+      return `<li><span class="tm">${l.t0 !== undefined ? hm(l.t0) : ""}</span><span>${what} ${mins(l.dur)}` +
+             `${l.dist ? `, ${kmTxt(l.dist)}` : ""}${l.to ? ` → ${l.to}` : ""}</span></li>`;
+    }).join("") + "</ol>";
+  }
+  h += `<div class="hint tight">Klikněte do mapy: další zastávka, nebo nová trasa.</div>`;
+  box.innerHTML = h;
+  box.querySelector(".x").onclick = clearRoute;
+  box.querySelectorAll("[data-alt]").forEach(b => b.onclick = () => { routeAlt = b.dataset.alt; computeRoute(); });
+}
 
 // ------------------------------------------------------------------ ovládání
 function syncMarkers() {
@@ -697,7 +743,7 @@ function activate(i) { if (i >= 0 && i < layers.length) { active = i; reflect();
 
 function setMode(m, fetchNow = true) {
   cur().mode = m;
-  if (layers.length === 1) $("minutes").value = colorMode === "cont" ? CONT_MAX[m] : DEFAULT_MIN[m];
+  if (layers.length === 1 && colorMode !== "cont") $("minutes").value = DEFAULT_MIN[m];
   if (m === "transit") worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value });
   reflect();
   if (fetchNow) run();
@@ -740,6 +786,7 @@ function stateHash() {
   kv.push(["L", layers.map(l => l.mode + (l.mode === "transit" && l.access !== "walk" ? "." + l.access : "") +
                              (l.origin ? `:${l.origin[0].toFixed(5)},${l.origin[1].toFixed(5)}` : "")).join(";")]);
   if (active) kv.push(["a", String(active)]);
+  if (routePts.length) kv.push(["rt", routePts.map(p => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(";")]);
   return "#" + kv.map(([k, v]) => `${k}=${encodeURIComponent(v).replace(/%2C/g, ",").replace(/%3A/g, ":").replace(/%3B/g, ";")}`).join("&");
 }
 let hashTimer = 0, hashReady = false;
@@ -766,7 +813,7 @@ function applyHash(available) {
   active = Math.min(Math.max(+P.get("a") || 0, 0), L.length - 1);
   colorMode = P.get("c") === "cont" ? "cont" : "bands";
   document.querySelectorAll("#colormode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === colorMode));
-  $("minutes-label").textContent = colorMode === "cont" ? "Až do (min)" : "Časy (minuty, oddělené čárkou)";
+  showMinutes();
   if (P.has("t")) $("minutes").value = P.get("t").split(",").join(", ");
   combineOp = P.get("op") === "all" ? "all" : "any";
   direction = P.get("dir") === "in" ? "in" : "out";
@@ -777,6 +824,8 @@ function applyHash(available) {
   if (/^\d\d:\d\d$/.test(P.get("h") || "")) $("time").value = P.get("h");
   if (P.has("w")) $("window").value = +P.get("w") || 0;
   if ([...$("percentile").options].some(o => o.value === P.get("p"))) $("percentile").value = P.get("p");
+  routePts = (P.get("rt") || "").split(";").filter(Boolean).map(t => t.split(",").map(Number))
+    .filter(p => p.length === 2 && p.every(Number.isFinite));
   const v = (P.get("v") || "").split(",").map(Number);
   if (v.length === 3 && v.every(Number.isFinite)) map.setView([v[0], v[1]], v[2]);
   else { const o = L.find(l => l.origin); if (o) map.setView(o.origin, 12); }
@@ -801,7 +850,8 @@ async function init() {
     reflect();
     if (layers.some(l => l.mode === "transit")) worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value });
     hashReady = true;
-    run();
+    await run();
+    if (routePts.length) computeRoute();
     return;
   }
   try { const a = localStorage.getItem("izochrony.access"); if (["bike", "car", "bike_train"].includes(a)) layers[0].access = a; } catch (e) { /* bez úložiště */ }
@@ -815,7 +865,10 @@ window.addEventListener("hashchange", () => {   // ručně upravený nebo vlože
   if (applyHash(modes)) { reflect(); run(); }
 });
 
-map.on("click", e => setOrigin(e.latlng.lat, e.latlng.lng));
+map.on("click", e => {
+  if (routePts.length || (data && timeAt(map.latLngToContainerPoint(e.latlng)) >= 0)) { routeMenu(e.latlng); return; }
+  setOrigin(e.latlng.lat, e.latlng.lng);
+});
 map.on("moveend", () => {
   const z = map.getZoom();
   let any = false;
@@ -835,12 +888,18 @@ function setAccess(a) {   // MHD: k zastávce pěšky, kolem (B+R), nebo autem (
   run();
 }
 document.querySelectorAll("#access button").forEach(b => b.addEventListener("click", () => setAccess(b.dataset.a)));
+// plynulý režim nemá pole časů (mez podle způsobu, stupnice podle výřezu)
+function showMinutes() {
+  const cont = colorMode === "cont";
+  $("minutes").style.display = $("minutes-label").style.display = cont ? "none" : "";
+}
 function setColorMode(c) {
   colorMode = c;
+  viewScale = 0;
   document.querySelectorAll("#colormode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === c));
-  $("minutes-label").textContent = c === "cont" ? "Až do (min)" : "Časy (minuty, oddělené čárkou)";
+  showMinutes();
   const m = layers.length ? cur().mode : "walk";
-  $("minutes").value = c === "cont" ? CONT_MAX[m] : DEFAULT_MIN[m];
+  if (c !== "cont" && !$("minutes").value.trim()) $("minutes").value = DEFAULT_MIN[m];
   try { localStorage.setItem("izochrony.colorMode", c); } catch (e) { /* jen pohodlí */ }
   recolor();
 }

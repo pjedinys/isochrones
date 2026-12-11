@@ -54,6 +54,17 @@ zvoleného času, např. kde bydlet, abyste byli v 8:00 v práci). Silniční s�
 nad jízdním řádem s obráceným časem (RAPTOR pak počítá nejpozdější odjezd). Kombinace MHD
 s kolem/autem zatím jen pro směr „z bodu“.
 
+**Trasy a navigace**: klik do dosažené oblasti nabídne „Trasa sem“ – auto/kolo/pěšky nejkratší
+cesta po ulicích (zkratky jádra se rozbalí dotažením detailu), MHD konkrétní spoje (linky, zastávky,
+časy; i s kolem/autem k zastávce a kolem ve vlaku) pro nejlepší, obvyklý (zvolený percentil) nebo
+nejhorší odjezd z okna. U zobrazené trasy klik do mapy přidá další zastávku (navigace A → B přes
+zastávky); další úseky se hledají samostatně – auto a kolo přes jádro s dotahováním dlaždic směrem
+k cíli (dolní mez jako A*), MHD s odjezdem v čase příjezdu na předchozí bod. Čas trasy = čas izochrony
+v cíli (`tests/test_routes.py`). Trasa MHD pro směr „do bodu“ zatím není.
+
+**Plynulé barvy bez časového limitu**: počítá se do štědré meze (auto 5 h, kolo 3 h, pěšky a MHD 2 h),
+stupnice barev se přizpůsobí nejdelšímu času ve výřezu mapy.
+
 **Sdílení**: adresa stránky nese celý stav (výpočty, způsoby, body, časy, barvy, jízdní řád, výřez
 mapy) a průběžně se aktualizuje; „Sdílet odkaz“ ji zkopíruje.
 
@@ -166,7 +177,12 @@ Co k tomu přispívá:
 - **MHD**: range RAPTOR a pěší odchod pro všechny odjezdy jedním průchodem (viz výše) –
   10 odjezdů stojí ~1,3× co jeden.
 - **Výpočty jeden po druhém** ve workeru (sdílejí pole časů po sítích); novější dotaz téže
-  vrstvy starší přeskočí.
+  vrstvy starší přeskočí. Spojování výpočtů („nebo / zároveň“) běží taky ve workeru.
+- **Menší dlaždice**: souřadnice jako rozdíly v Z-pořadí a čísla po bajtových rovinách
+  (gzip pak -11 až -12 %).
+- **MHD ve vlnách**: odchod od zastávek nejdřív načte okolí při rovinné rychlosti, pak jen dlaždice,
+  kam se z hranice ještě dá dojít (přesné). Rozdělení odjezdů mezi pomocné workery bylo změřeno
+  bez zrychlení (každý musí projít celé okolí), proto se nepoužívá.
 - **Živé tažení**: posun značky přepočítává průběžně (vždy jen nejnovější poloha).
 
 ## Kontrolní časy (Staroměstské nám., pondělí 8:00)
