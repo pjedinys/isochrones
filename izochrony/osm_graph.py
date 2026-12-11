@@ -292,7 +292,10 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
     for mode in modes:
         t0 = time.time()
         g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig, h_ref, wflag)
-        np.savez(out / f"{mode}.npz", **g)
+        tmp = out / f"{mode}.npz.part"   # zápis přes dočasný soubor: přerušený build nenechá rozbitý graf
+        with open(tmp, "wb") as fh:
+            np.savez(fh, **g)
+        tmp.replace(out / f"{mode}.npz")
         print(f"  [{mode}] uloženo {out / (mode + '.npz')}: {len(g['x']):,} uzlů, "
               f"{len(g['indices']):,} hran ({time.time() - t0:.0f} s)", flush=True)
         del g

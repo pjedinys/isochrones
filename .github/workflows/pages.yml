@@ -49,32 +49,60 @@ jobs:
         run: |
           echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache výškopisu (ČÚZK DMR 5G, mění se zřídka)
+      # Cache se obnovují na začátku a ukládají hned po úspěšném stažení/sestavení, ne až na
+      # konci jobu – jinak by se při pozdější chybě zahodilo, co se už stáhlo.
+      - name: Výškopis z cache
         id: dem
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: data/dem
           key: dem-dmr5g-10m-${{ hashFiles('izochrony/dem_blocks.json') }}
 
-      - name: Cache grafů
-        id: cache
-        uses: actions/cache@v4
+      - name: Grafy z cache (i starší – použijí se, když OSM nepůjde stáhnout)
+        id: graphs
+        uses: actions/cache/restore@v4
         with:
           path: data/graph/cz
           key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py', 'izochrony/grade.py', 'izochrony/dem.py', 'izochrony/dem_blocks.json') }}
+          restore-keys: graphs-
 
       - name: Výškopis (jen bez cache, ~250 bloků po 3 MB)
-        if: steps.dem.outputs.cache-hit != 'true' && (steps.cache.outputs.cache-hit != 'true' || inputs.rebuild_graphs)
+        id: dem_dl
+        if: steps.dem.outputs.cache-hit != 'true' && (steps.graphs.outputs.cache-hit != 'true' || inputs.rebuild_graphs)
         run: python -m izochrony.dem
 
-      - name: OSM a grafy (jen bez platné cache)
-        if: steps.cache.outputs.cache-hit != 'true' || inputs.rebuild_graphs
+      - name: Uložit výškopis do cache
+        if: steps.dem_dl.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: data/dem
+          key: ${{ steps.dem.outputs.cache-primary-key }}
+
+      - name: OSM a grafy (jen bez přesné cache)
+        id: build
+        if: steps.graphs.outputs.cache-hit != 'true' || inputs.rebuild_graphs
+        continue-on-error: true
         run: |
           python -m izochrony download --what osm --force
           python -m izochrony build --region cz
 
-      - name: Cache stažených dat CIS JŘ (stahují se jen změny)
-        uses: actions/cache@v4
+      - name: Uložit grafy do cache
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: data/graph/cz
+          key: ${{ steps.graphs.outputs.cache-primary-key }}
+
+      - name: Kontrola grafů
+        run: |
+          if [ "${{ steps.build.outcome }}" = "failure" ]; then
+            echo "::warning::Stažení OSM nebo stavba grafů selhaly – použity poslední grafy z cache"
+          fi
+          ls -la data/graph/cz/
+          test -f data/graph/cz/walk.npz && test -f data/graph/cz/bike.npz && test -f data/graph/cz/car.npz
+
+      - name: Data CIS JŘ z cache (stahují se jen změny)
+        uses: actions/cache/restore@v4
         with:
           path: data/raw/cisjr
           key: cisjr-${{ github.run_id }}
@@ -100,6 +128,13 @@ jobs:
             rm -f data/raw/CISJR_GTFS.zip
             echo "::warning::CIS JŘ se nepodařilo stáhnout ani není starší převod – MHD jen PID"
           fi
+
+      - name: Uložit data CIS JŘ do cache
+        if: hashFiles('data/raw/cisjr/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/raw/cisjr
+          key: cisjr-${{ github.run_id }}
 
       - name: Jízdní řády PID a sloučení
         run: |

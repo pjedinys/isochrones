@@ -19,21 +19,57 @@ import urllib.request
 from . import config as C
 
 
+def _prefer_ipv4():
+    """Stroje GitHub Actions nemají IPv6; když server vrací i AAAA záznamy, zkusit IPv4 první."""
+    import socket
+    orig = socket.getaddrinfo
+
+    def gai(host, *a, **kw):
+        res = orig(host, *a, **kw)
+        return sorted(res, key=lambda r: r[0] != socket.AF_INET)
+    socket.getaddrinfo = gai
+
+
+def _fetch(url: str, path, attempts: int = 4) -> None:
+    """Stažení s opakováním (prodleva 10, 30, 60 s) a kontrolou délky; zapisuje přes .part."""
+    import time
+    tmp = path.with_suffix(path.suffix + ".part")
+    for i in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "izochrony/0.1"})
+            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+                expected = int(r.headers.get("Content-Length") or 0)
+                shutil.copyfileobj(r, f, length=1 << 20)
+            if expected and tmp.stat().st_size != expected:
+                raise OSError(f"neúplné stažení {tmp.stat().st_size} z {expected} B")
+            tmp.replace(path)
+            return
+        except OSError as e:   # URLError, HTTP chyby, sockety i neúplná data
+            print(f"  pokus {i + 1}/{attempts} selhal: {e}", flush=True)
+            if i < attempts - 1:
+                time.sleep((10, 30, 60)[min(i, 2)])
+    raise OSError(f"nepodařilo se stáhnout {url}")
+
+
 def download(force: bool = False, what: str = "all"):
     C.RAW.mkdir(parents=True, exist_ok=True)
-    files = {"gtfs": (C.PID_GTFS_URL, C.PID_GTFS_ZIP), "osm": (C.OSM_URL, C.OSM_PBF)}
-    for key, (url, path) in files.items():
+    _prefer_ipv4()
+    files = {"gtfs": ([C.PID_GTFS_URL], C.PID_GTFS_ZIP), "osm": (C.OSM_URLS, C.OSM_PBF)}
+    for key, (urls, path) in files.items():
         if what not in ("all", key):
             continue
         if path.exists() and not force:
             print(f"{path.name}: už existuje (--force pro nové stažení)")
             continue
-        tmp = path.with_suffix(path.suffix + ".part")
-        print(f"stahuji {url} ...", flush=True)
-        req = urllib.request.Request(url, headers={"User-Agent": "izochrony/0.1"})
-        with urllib.request.urlopen(req) as r, open(tmp, "wb") as f:
-            shutil.copyfileobj(r, f, length=1 << 20)
-        tmp.replace(path)
+        for n, url in enumerate(urls):   # hlavní zdroj, pak zrcadla
+            print(f"stahuji {url} ...", flush=True)
+            try:
+                _fetch(url, path)
+                break
+            except OSError as e:
+                if n == len(urls) - 1:
+                    raise
+                print(f"  {e} – zkouším zrcadlo", flush=True)
         print(f"  -> {path} ({path.stat().st_size / 1e6:.0f} MB)")
 
 

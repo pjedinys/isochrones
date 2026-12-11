@@ -14,7 +14,12 @@ RAW = DATA / "raw"
 GRAPH_DIR = DATA / "graph"
 GTFS_DIR = DATA / "gtfs"
 
-OSM_URL = "https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf"
+# Geofabrik (kanonická adresa od 12/2026), záložní zrcadlo openstreetmap.fr (o trochu širší výřez)
+OSM_URLS = [
+    "https://download.geofabrik.de/europe/czech-republic/czech-republic-latest.osm.pbf",
+    "https://download.openstreetmap.fr/extracts/europe/czech_republic-latest.osm.pbf",
+]
+OSM_URL = OSM_URLS[0]
 OSM_PBF = RAW / "czech-republic-latest.osm.pbf"
 PID_GTFS_URL = "https://data.pid.cz/PID_GTFS.zip"
 PID_GTFS_ZIP = RAW / "PID_GTFS.zip"
