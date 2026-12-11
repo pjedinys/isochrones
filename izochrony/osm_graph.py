@@ -29,6 +29,8 @@ from .contract import contract
 from .grade import SMOOTH_M, WAY_FLAT, WAY_STEPS, smooth_ref_heights
 from .grade import apply as apply_grade
 from .profiles import PROFILES, TAG_KEYS
+from .turns import apply as apply_turns
+from .turns import read_restrictions
 
 MODES = ("walk", "bike", "car")
 WAY_SIDEWALK = 4   # footway=sidewalk: na mapě skrýt, když vedle vede pochozí silnice
@@ -75,6 +77,7 @@ def read_osm(pbf, bbox, modes):
     no_snap = array("b")  # cesta, na kterou se nelze připojit z boku (dálnice)
     wflag = array("b")    # grade.WAY_FLAT (most/tunel), grade.WAY_STEPS (schody)
     wclass = array("b")   # ROAD_CLASS (1..6)
+    way_ids = array("q")  # id cesty v OSM (zákazy odbočení)
     signals = array("q")
 
     if bbox:
@@ -116,6 +119,7 @@ def read_osm(pbf, bbox, modes):
                      | (WAY_CROSSING if tags.get("footway") == "crossing" else 0)
                      | (WAY_FOOTWAY if tags.get("highway") == "footway" and "footway" not in tags else 0))
         wclass.append(ROAD_CLASS.get(tags.get("highway"), 6))
+        way_ids.append(obj.id)
         n_ways += 1
         if n_ways % 500_000 == 0:
             print(f"  {n_ways:,} cest, {len(node_ids):,} uzlů, {time.time() - t0:.0f} s", flush=True)
@@ -126,7 +130,7 @@ def read_osm(pbf, bbox, modes):
             {m: (np.frombuffer(f, np.float32), np.frombuffer(b, np.float32))
              for m, (f, b) in speeds.items()},
             np.frombuffer(no_snap, np.int8), np.frombuffer(signals, np.int64), np.frombuffer(wflag, np.int8),
-            np.frombuffer(wclass, np.int8))
+            np.frombuffer(wclass, np.int8), np.frombuffer(way_ids, np.int64))
 
 
 def morton_order(x, y):
@@ -155,7 +159,8 @@ def _seg_lengths(u, v, x7, y7, chunk=2_000_000):
     return out
 
 
-def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=None, wflag=None, wclass=None):
+def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=None, wflag=None, wclass=None,
+               restr=None):
     """inv: index unikátního uzlu pro každý odkaz cesty; x7/y7: souřadnice uzlů v 1e-7°."""
     n = len(x7)
     way_of = np.repeat(np.arange(len(way_ptr) - 1, dtype=np.int32), np.diff(way_ptr))
@@ -200,6 +205,7 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
         del wf
     if wclass is not None:
         sw_seg |= CLASS_BITS[wclass[w_of]]
+    way_seg = w_of if restr is not None else None   # cesta každého úseku (zákazy odbočení)
     del w_of
     del seg
     fm, bm = f > 0, b > 0
@@ -207,10 +213,26 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
     del sw_seg
     src = np.concatenate([u[fm], v[bm]])
     dst = np.concatenate([v[fm], u[bm]])
+    way_e = np.concatenate([way_seg[fm], way_seg[bm]]) if way_seg is not None else None
+    del way_seg
     sec = np.concatenate([length[fm] / (f[fm] / np.float32(3.6)), length[bm] / (b[bm] / np.float32(3.6))])
     del u, v, f, b, fm, bm, length
     if mode == "car":
         sec += np.where(is_sig[dst], np.float32(C.CAR_SIGNAL_DELAY_S), np.float32(0))
+    if way_e is not None:
+        # zákazy odbočení: uzel se zákazem se pro vjezdy ze zakázaných směrů rozdělí (turns.py)
+        add_from, add_src, new_dst, copy_of = apply_turns(n, src, dst, way_e, restr)
+        del way_e
+        if len(copy_of):
+            src = np.concatenate([src, add_src.astype(src.dtype)])
+            dst = np.concatenate([new_dst, new_dst[add_from]]).astype(src.dtype)
+            sec = np.concatenate([sec, sec[add_from]])
+            sw = np.concatenate([sw, sw[add_from]])
+            x7 = np.concatenate([x7, x7[copy_of]])
+            y7 = np.concatenate([y7, y7[copy_of]])
+            snap = np.concatenate([snap, np.zeros(len(copy_of), bool)])
+            n += len(copy_of)
+        del add_from, add_src, new_dst, copy_of
 
     # jen uzly použité tímto módem
     used = np.zeros(n, bool)
@@ -295,6 +317,26 @@ def grid_index(x, y, snap, cell=C.SNAP_GRID_M):
                 gi_ny=np.int64(ny), gi_ptr=np.cumsum(ptr), gi_nodes=idx[o].astype(np.int32))
 
 
+def _restriction_indices(restr, uniq, way_ids):
+    """OSM id -> indexy uzlů (uniq je seřazené) a cest; zákazy mimo načtené cesty se vynechají."""
+    if not restr:
+        return None
+    wo = np.argsort(way_ids, kind="stable")
+    ws = way_ids[wo]
+
+    def widx(ids):
+        i = np.clip(np.searchsorted(ws, ids), 0, len(ws) - 1)
+        return np.where(ws[i] == ids, wo[i], -1)
+
+    kind = np.array([1 if r[0] == "only" else 0 for r in restr], np.int8)
+    fw, tw = widx(np.array([r[1] for r in restr], np.int64)), widx(np.array([r[3] for r in restr], np.int64))
+    via = np.array([r[2] for r in restr], np.int64)
+    vi = np.clip(np.searchsorted(uniq, via), 0, len(uniq) - 1)
+    vn = np.where(uniq[vi] == via, vi, -1)
+    ok = (fw >= 0) & (tw >= 0) & (vn >= 0)
+    return kind[ok], fw[ok], vn[ok], tw[ok]
+
+
 def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
     """Postaví grafy; víc módů = každý v samostatném procesu (paměť se mezi nimi vrátí)."""
     reg = C.REGIONS[region]
@@ -307,9 +349,13 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
     out = C.GRAPH_DIR / region
     out.mkdir(parents=True, exist_ok=True)
     print(f"Region {region}: {reg['label']}, módy {modes}", flush=True)
-    ids, xs, ys, way_ptr, speeds, no_snap, signals, wflag, wclass = read_osm(pbf, reg["bbox"], modes)
+    ids, xs, ys, way_ptr, speeds, no_snap, signals, wflag, wclass, way_ids = read_osm(pbf, reg["bbox"], modes)
     uniq, first_idx, inv = np.unique(ids, return_index=True, return_inverse=True)
     del ids
+    restr = None
+    if "car" in modes:
+        restr = _restriction_indices(read_restrictions(pbf), uniq, way_ids)
+    del way_ids
     inv = inv.astype(np.int32)
     x7, y7 = xs[first_idx], ys[first_idx]
     del xs, ys, first_idx
@@ -330,7 +376,8 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
             print("  VAROVÁNÍ: chybí výškopis (python -m izochrony.dem) – chůze a kolo bez sklonu", flush=True)
     for mode in modes:
         t0 = time.time()
-        g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig, h_ref, wflag, wclass)
+        g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig, h_ref, wflag, wclass,
+                       restr if mode == "car" else None)
         tmp = out / f"{mode}.npz.part"   # zápis přes dočasný soubor: přerušený build nenechá rozbitý graf
         with open(tmp, "wb") as fh:
             np.savez(fh, **g)

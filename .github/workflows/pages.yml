@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: data/graph/cz
-          key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py', 'izochrony/grade.py', 'izochrony/dem.py', 'izochrony/dem_blocks.json') }}
+          key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/turns.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py', 'izochrony/grade.py', 'izochrony/dem.py', 'izochrony/dem_blocks.json') }}
           restore-keys: graphs-
 
       - name: Výškopis (jen bez cache, ~250 bloků po 3 MB)
@@ -148,7 +148,7 @@ jobs:
           du -sh site site/data/*
 
       - name: Výpočet v prohlížeči = Python reference, jádro sítě = plný detail (worker.js v Node)
-        run: python -m pytest -q tests/test_js_engine.py tests/test_lod.py
+        run: python -m pytest -q tests/test_js_engine.py tests/test_lod.py tests/test_reverse.py
 
       - uses: actions/upload-pages-artifact@v3
         with:

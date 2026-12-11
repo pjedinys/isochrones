@@ -43,6 +43,7 @@
   .seg button { padding: 6px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
     color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   .seg.three { grid-template-columns: repeat(3, 1fr); }
+  .seg button:disabled { opacity: .35; cursor: not-allowed; }
   .seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .grad { height: 10px; border-radius: 5px; margin-top: 12px; }
   .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted);
@@ -96,6 +97,12 @@
       <div class="hint tight" id="combine-hint"></div>
     </div>
 
+    <label>Směr</label>
+    <div class="seg" id="direction">
+      <button data-d="out" aria-pressed="true" title="Kam se z bodu dostanete (odjezd)">z bodu</button>
+      <button data-d="in" aria-pressed="false" title="Odkud se do bodu dostanete (příjezd), např. kde bydlet, abyste byli v 8:00 v práci">do bodu</button>
+    </div>
+
     <label id="mode-label">Způsob dopravy</label>
     <div class="modes" id="modes">
       <button data-mode="walk">Pěšky</button>
@@ -114,14 +121,15 @@
 
     <div id="transit-opts">
       <label>Na zastávku</label>
-      <div class="seg three" id="access">
+      <div class="seg" id="access">
         <button data-a="walk" aria-pressed="true">pěšky</button>
-        <button data-a="bike" aria-pressed="false" title="Bike and ride: kolem k zastávce, zamknout (1 min), dál MHD a pěšky">kolem</button>
         <button data-a="car" aria-pressed="false" title="Park and ride: autem ke stanici metra nebo vlaku, zaparkovat (3 min), dál MHD a pěšky">autem (P+R)</button>
+        <button data-a="bike" aria-pressed="false" title="Bike and ride: kolem k zastávce, zamknout (1 min), dál MHD a pěšky">kolo nechat</button>
+        <button data-a="bike_train" aria-pressed="false" title="Kolem k nádraží, vlakem s kolem (i s přestupy), od vlaku dál kolem">kolo do vlaku</button>
       </div>
       <div class="row">
         <div><label for="date">Datum</label><input id="date" type="date"></div>
-        <div><label for="time">Odjezd</label><input id="time" type="time" value="08:00"></div>
+        <div><label for="time" id="time-label">Odjezd</label><input id="time" type="time" value="08:00"></div>
       </div>
       <label for="window">Okno odjezdů (min) – počítá se každý odjezd v něm</label>
       <input id="window" type="number" value="10" min="0" max="120">
@@ -138,6 +146,7 @@
     <label for="coords" id="coords-label">Výchozí bod (klikněte do mapy, nebo „lat, lon“)</label>
     <input id="coords" placeholder="50.0870, 14.4210">
     <button id="add-layer" class="link">+ porovnat s jiným místem nebo způsobem</button>
+    <button id="share" class="link" title="Odkaz s výchozími body, způsoby dopravy, časy i výřezem mapy">Sdílet odkaz</button>
 
     <div id="status"></div>
     <table id="legend"></table>
@@ -293,7 +302,7 @@ function setStatus(msg, err = false) { $("status").textContent = msg; $("status"
 // čas), "zároveň" = místa dosažitelná všemi (nejpomalejší čas).
 const LETTERS = "ABCDEF";
 const MODE_LABEL = { walk: "pěšky", bike: "kolo", car: "auto", transit: "MHD" };
-let layers = [], active = 0, combineOp = "any", layerSeq = 0;
+let layers = [], active = 0, combineOp = "any", layerSeq = 0, direction = "out";   // "in" = do bodu
 const cur = () => layers[active];
 function newLayer(from) {
   return { id: ++layerSeq, mode: from ? from.mode : "walk", access: from ? from.access : "walk",
@@ -301,16 +310,16 @@ function newLayer(from) {
 }
 function layerLabel(ly) {
   if (ly.mode !== "transit" || ly.access === "walk") return MODE_LABEL[ly.mode];
-  return ly.access === "bike" ? "MHD + kolo" : "MHD + auto";
+  return { bike: "MHD + kolo", car: "MHD + auto", bike_train: "vlak s kolem" }[ly.access];
 }
 // parametry, na kterých výsledek závisí (bez času – delší spočítaný dosah se dá oříznout)
 function keyOf(ly) {
-  let k = `${ly.mode}|${ly.origin}`;
+  let k = `${direction}|${ly.mode}|${ly.origin}`;
   if (ly.mode === "transit") k += `|${ly.access}|${$("date").value}|${$("time").value}|${$("window").value}|${$("percentile").value}`;
   return k;
 }
 function queryOf(ly, T) {
-  const q = { lat: ly.origin[0], lon: ly.origin[1], mode: ly.mode, minutes: T };
+  const q = { lat: ly.origin[0], lon: ly.origin[1], mode: ly.mode, minutes: T, arrive: direction === "in" };
   if (meta.modes[ly.mode] && meta.modes[ly.mode].core) {
     const b = map.getBounds(), [x0, y0] = toMerc(b.getWest(), b.getSouth()), [x1, y1] = toMerc(b.getEast(), b.getNorth());
     q.view = { x0, y0, x1, y1, z: map.getZoom() };
@@ -366,6 +375,7 @@ async function run(live = false) {
 }
 
 function show() {
+  saveHash();
   const rs = layers.filter(ly => ly.origin && ly.result).map(ly => ly.result);
   if (!rs.length) { data = null; net._reset(); $("legend").innerHTML = ""; return; }
   const t0 = performance.now();
@@ -528,6 +538,7 @@ function combine(rs, op) {
 
 // jen přebarvit; nový výpočet jen když nejdelší čas přesáhne spočítaný rozsah
 function recolor() {
+  saveHash();
   cuts = readCuts();
   if (!data || !cuts.length) return;
   const T = cuts[cuts.length - 1];
@@ -538,8 +549,11 @@ function recolor() {
 
 function transitInfo(m) {
   const d = m.departures, every = m.step_min > 1 ? `po ${m.step_min} min` : "po minutě";
-  let s = d.length > 1 ? ` Odjezdy ${d[0]}–${d[d.length - 1]} (${d.length}×, ${every})` : ` Odjezd ${d[0]}`;
+  const [w1, wN] = m.arrive ? ["Příjezd", "Příjezdy"] : ["Odjezd", "Odjezdy"];
+  let s = d.length > 1 ? ` ${wN} ${d[0]}–${d[d.length - 1]} (${d.length}×, ${every})` : ` ${w1} ${d[0]}`;
   s += `; zastávek v dosahu ${m.stops_reached.toLocaleString("cs-CZ")}.`;
+  if (m.access === "bike_train")
+    s += ` Kolem k ${m.access_stops.toLocaleString("cs-CZ")} zastávkám, dál jen vlakem s kolem a od vlaku kolem; mapa ukazuje i jízdu kolem rovnou.`;
   if (m.access && m.access_stops_vehicle !== undefined)
     s += ` ${m.access === "bike" ? "Kolem" : "Autem"} k ${m.access_stops_vehicle.toLocaleString("cs-CZ")} ` +
          `${m.access === "car" ? "stanicím metra a vlaku" : "zastávkám"}; mapa ukazuje i dosah ${m.access === "bike" ? "kolem" : "autem"} rovnou.`;
@@ -583,6 +597,7 @@ function renderInfo(tm) {
     if (m.kb_loaded) s += `; staženo ${(m.kb_loaded / 1024).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} MB dat za ${m.ms_load} ms (pak už z mezipaměti)`;
     s += ".";
     if (m.mode === "transit") s += transitInfo(m);
+    if (m.arrive) s += " Barva = čas z místa do bodu.";
   }
   setStatus(s);
   const all = m.combined ? m.layers : [m];
@@ -645,10 +660,12 @@ function showCoords() {
 }
 
 function renderLayers() {
+  saveHash();
   const multi = layers.length > 1;
   $("layers").style.display = multi ? "block" : "none";
   $("mode-label").textContent = multi ? `Způsob dopravy – výpočet ${LETTERS[active]}` : "Způsob dopravy";
-  $("coords-label").textContent = (multi ? `Výchozí bod ${LETTERS[active]}` : "Výchozí bod") + " (klikněte do mapy, nebo „lat, lon“)";
+  const what = direction === "in" ? "Cílový bod" : "Výchozí bod";
+  $("coords-label").textContent = (multi ? `${what} ${LETTERS[active]}` : what) + " (klikněte do mapy, nebo „lat, lon“)";
   $("add-layer").textContent = multi ? "+ další výpočet" : "+ porovnat s jiným místem nebo způsobem";
   $("add-layer").disabled = layers.length >= LETTERS.length;
   $("layer-list").innerHTML = layers.map((ly, i) =>
@@ -663,7 +680,13 @@ function renderLayers() {
 
 // ovládací prvky ukazují aktivní výpočet
 function reflect() {
-  const ly = cur();
+  const ly = cur(), inb = direction === "in";
+  document.querySelectorAll("#direction button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === direction));
+  $("time-label").textContent = inb ? "Příjezd do" : "Odjezd";
+  document.querySelectorAll("#access button").forEach(b => {   // "do bodu" zatím jen pěšky k zastávce
+    b.disabled = inb && b.dataset.a !== "walk";
+    b.title = b.disabled ? "Pro příjezd do bodu zatím jen pěšky" : (b.dataset.t || b.title);
+  });
   document.querySelectorAll("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === ly.mode));
   document.querySelectorAll("#access button").forEach(b => b.setAttribute("aria-pressed", b.dataset.a === ly.access));
   $("transit-opts").style.display = ly.mode === "transit" ? "block" : "none";
@@ -702,6 +725,64 @@ function removeLayer(i) {
   show();
 }
 
+// ------------------------------------------------------------------ odkaz se stavem (část za #)
+// t=časy, c=cont (plynulé barvy), op=all (zároveň), d/h/w/p = datum, odjezd, okno, spolehlivost MHD,
+// v=střed a zoom mapy, L=výpočty "způsob[.kolo|.auto]:lat,lon" oddělené středníkem, a=aktivní výpočet
+function stateHash() {
+  const kv = [["t", $("minutes").value.replace(/\s+/g, "")]];
+  if (direction === "in") kv.push(["dir", "in"]);
+  if (colorMode === "cont") kv.push(["c", "cont"]);
+  if (layers.length > 1 && combineOp === "all") kv.push(["op", "all"]);
+  if (layers.some(l => l.mode === "transit"))
+    kv.push(["d", $("date").value], ["h", $("time").value], ["w", $("window").value], ["p", $("percentile").value]);
+  const c = map.getCenter();
+  kv.push(["v", `${c.lat.toFixed(5)},${c.lng.toFixed(5)},${map.getZoom()}`]);
+  kv.push(["L", layers.map(l => l.mode + (l.mode === "transit" && l.access !== "walk" ? "." + l.access : "") +
+                             (l.origin ? `:${l.origin[0].toFixed(5)},${l.origin[1].toFixed(5)}` : "")).join(";")]);
+  if (active) kv.push(["a", String(active)]);
+  return "#" + kv.map(([k, v]) => `${k}=${encodeURIComponent(v).replace(/%2C/g, ",").replace(/%3A/g, ":").replace(/%3B/g, ";")}`).join("&");
+}
+let hashTimer = 0, hashReady = false;
+function saveHash() {
+  if (!hashReady) return;   // až po načtení (jinak by se přepsal příchozí odkaz)
+  clearTimeout(hashTimer);
+  hashTimer = setTimeout(() => { try { history.replaceState(null, "", stateHash()); } catch (e) { /* file:// apod. */ } }, 250);
+}
+function applyHash(available) {
+  const h = location.hash.slice(1);
+  if (!h) return false;
+  const P = new Map(h.split("&").map(x => { const i = x.indexOf("="); return [x.slice(0, i), decodeURIComponent(x.slice(i + 1))]; }));
+  const L = (P.get("L") || "").split(";").filter(Boolean).slice(0, LETTERS.length).map(part => {
+    const [mm, o] = part.split(":"), [m, acc] = mm.split("."), ly = newLayer();
+    ly.mode = available.includes(m) ? m : "walk";
+    ly.access = ["bike", "car", "bike_train"].includes(acc) ? acc : "walk";
+    const [la, lo] = (o || "").split(",").map(Number);
+    if (o && Number.isFinite(la) && Number.isFinite(lo)) ly.origin = [la, lo];
+    return ly;
+  });
+  if (!L.length) return false;
+  for (const ly of layers) if (ly.marker) ly.marker.remove();
+  layers = L;
+  active = Math.min(Math.max(+P.get("a") || 0, 0), L.length - 1);
+  colorMode = P.get("c") === "cont" ? "cont" : "bands";
+  document.querySelectorAll("#colormode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === colorMode));
+  $("minutes-label").textContent = colorMode === "cont" ? "Až do (min)" : "Časy (minuty, oddělené čárkou)";
+  if (P.has("t")) $("minutes").value = P.get("t").split(",").join(", ");
+  combineOp = P.get("op") === "all" ? "all" : "any";
+  direction = P.get("dir") === "in" ? "in" : "out";
+  const d = P.get("d");
+  if (d && (!meta.transit || (d >= meta.transit.from && d <= meta.transit.to))) $("date").value = d;
+  else if (d) setTimeout(() => $("status").insertAdjacentHTML("beforeend",
+    `<div class="warn">Datum z odkazu (${d}) je mimo platnost jízdních řádů – použito ${$("date").value}.</div>`), 0);
+  if (/^\d\d:\d\d$/.test(P.get("h") || "")) $("time").value = P.get("h");
+  if (P.has("w")) $("window").value = +P.get("w") || 0;
+  if ([...$("percentile").options].some(o => o.value === P.get("p"))) $("percentile").value = P.get("p");
+  const v = (P.get("v") || "").split(",").map(Number);
+  if (v.length === 3 && v.every(Number.isFinite)) map.setView([v[0], v[1]], v[2]);
+  else { const o = L.find(l => l.origin); if (o) map.setView(o.origin, 12); }
+  return true;
+}
+
 async function init() {
   meta = await (await fetch("data/meta.json")).json();
   const modes = Object.keys(meta.modes);
@@ -716,10 +797,23 @@ async function init() {
   }
   $("built").textContent = `Data z ${meta.built.slice(0, 10)}.`;
   layers = [newLayer()];
-  try { const a = localStorage.getItem("izochrony.access"); if (a === "bike" || a === "car") layers[0].access = a; } catch (e) { /* bez úložiště */ }
+  if (applyHash(modes)) {   // odkaz se stavem
+    reflect();
+    if (layers.some(l => l.mode === "transit")) worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value });
+    hashReady = true;
+    run();
+    return;
+  }
+  try { const a = localStorage.getItem("izochrony.access"); if (["bike", "car", "bike_train"].includes(a)) layers[0].access = a; } catch (e) { /* bez úložiště */ }
   setMode(modes.includes("walk") ? "walk" : modes[0], false);
   setStatus("Klikněte do mapy pro výběr výchozího bodu.");
+  hashReady = true;
 }
+window.addEventListener("hashchange", () => {   // ručně upravený nebo vložený odkaz
+  if (location.hash === stateHash()) return;
+  const modes = [...document.querySelectorAll("#modes button")].filter(b => !b.disabled).map(b => b.dataset.mode);
+  if (applyHash(modes)) { reflect(); run(); }
+});
 
 map.on("click", e => setOrigin(e.latlng.lat, e.latlng.lng));
 map.on("moveend", () => {
@@ -730,6 +824,7 @@ map.on("moveend", () => {
     if (l && z >= l.z) { ly.key = ""; any = true; }
   }
   if (any) run(true);
+  saveHash();
 });
 document.querySelectorAll("#modes button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
 $("minutes").addEventListener("change", recolor);
@@ -758,6 +853,20 @@ $("coords").addEventListener("change", () => {
   if (m) { map.setView([+m[1], +m[2]], Math.max(map.getZoom(), 13)); setOrigin(+m[1], +m[2]); }
 });
 $("add-layer").addEventListener("click", addLayer);
+document.querySelectorAll("#access button").forEach(b => { b.dataset.t = b.title; });
+document.querySelectorAll("#direction button").forEach(b => b.addEventListener("click", () => {
+  direction = b.dataset.d; reflect(); run();
+}));
+$("share").addEventListener("click", async () => {
+  try { history.replaceState(null, "", stateHash()); } catch (e) { /* jen adresa */ }
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $("share").textContent = "Odkaz zkopírován ✓";
+    setTimeout(() => { $("share").textContent = "Sdílet odkaz"; }, 2000);
+  } catch (e) {
+    window.prompt("Odkaz na tento výpočet:", location.href);
+  }
+});
 $("layer-list").addEventListener("click", (ev) => {
   const x = ev.target.closest("[data-x]");
   if (x) { removeLayer(+x.dataset.x); return; }

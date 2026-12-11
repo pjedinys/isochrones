@@ -7,7 +7,7 @@ Výpočet běží v prohlížeči (web/worker.js); tady se jen připraví data:
   site/data/<mode>/index.json            – dlaždice: [start, počet, x0, y0, x1, y1]
   site/data/<mode>/t<i>.bin.gz           – uzly a hrany jedné dlaždice (formát IT02)
   site/data/transit/stops.bin.gz         – napojení zastávek, pěší přestupy, kolo/auto k zastávce (TR03)
-  site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03)
+  site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03; příznak 2 = druh dopravy vzorů)
 
 Dlaždice = listy kvadrantového stromu nad globálním Z-pořadím uzlů: uzly jedné
 dlaždice tvoří souvislý rozsah id, takže hrana míří na globální id a prohlížeč najde
@@ -38,7 +38,8 @@ from .transit import TransitLinks, access_links
 MAX_TILE_NODES = 16_000
 # jádro sítě pro auto (izochrony/core.py): uzly na hranici dlaždic + silnice do II. třídy; v malém
 # měřítku se kreslí jen ty (a dálnice, I. tř.), detail dlaždic se dotahuje pro výřez mapy
-CORE = {"car": {"level": 3, "draw": 3, "detail_zoom": 12}}
+CORE = {"car": {"level": 3, "draw": 3, "detail_zoom": 12},
+        "bike": {"level": 4, "draw": 4, "detail_zoom": 12}}   # kolo: i silnice III. třídy
 # pevný rozsah pro Z-pořadí (EPSG:3857, s rezervou kolem ČR) – stejný pro všechny módy
 EXTENT = (1_300_000.0, 6_150_000.0, 2_150_000.0, 6_650_000.0)
 MAX_MINUTES = {"walk": 120, "bike": 120, "car": 180, "transit": 120}
@@ -157,10 +158,14 @@ def export_graph(region: str, mode: str, out: Path):
     # třída silnice u hran (bity osm_graph.CLASS_BITS) – kreslení podle měřítka; jen módy s jádrem
     cls = ef if (mode in CORE and ef is not None) else None
     core_info = None
+    tile_of = np.empty(g.n, np.int64)
+    for i, (lo, hi) in enumerate(tiles):
+        tile_of[lo:hi] = i
+    # hrany do dlaždice z jiných dlaždic (obrácený výpočet – izochrony podle příjezdu): podle cíle
+    cross = np.flatnonzero(tile_of[src] != tile_of[dst])
+    cross = cross[np.argsort(dst[cross], kind="stable")]
+    cross_dst = dst[cross]
     if cls is not None:
-        tile_of = np.empty(g.n, np.int64)
-        for i, (lo, hi) in enumerate(tiles):
-            tile_of[lo:hi] = i
         core_info = _export_core(d, tiles, tile_of, indptr, dst, w, ef, x, y, CORE[mode])
         total += core_info.pop("bytes")
         print(f"  [{mode}] jádro: {core_info['nodes']:,} uzlů, {core_info['edges']:,} hran "
@@ -171,7 +176,7 @@ def export_graph(region: str, mode: str, out: Path):
         tsrc = src[e0:e1]
         ext = np.flatnonzero((tdst < lo) | (tdst >= hi)).astype(np.uint32)
         flags = (0 if snap[lo:hi].all() else 1) | (2 if hide is not None else 0) | (4 if cls is not None else 0)
-        flags |= 8 if mid is not None else 0
+        flags |= (8 if mid is not None else 0) | 16
         parts = [b"IT02" + struct.pack("<IIII", hi - lo, e1 - e0, len(ext), flags),
                  x[lo:hi].tobytes(), y[lo:hi].tobytes(),
                  np.diff(indptr[lo:hi + 1]).astype(np.uint8).tobytes(),
@@ -189,6 +194,11 @@ def export_graph(region: str, mode: str, out: Path):
             parts.append(struct.pack("<I", sel.stop - sel.start))
             parts += [mid[k][sel].tobytes() for k in ("x1", "y1", "x2", "y2", "na1", "nb1", "na2", "nb2",
                                                       "oa1", "ob1", "oa2", "ob2", "t")]
+        if flags & 16:  # vjezdy z jiných dlaždic: zdroj (id, souřadnice), cíl (místní), čas
+            ce = cross[np.searchsorted(cross_dst, lo):np.searchsorted(cross_dst, hi)]
+            parts += [struct.pack("<I", len(ce)), src[ce].astype(np.int32).tobytes(),
+                      (dst[ce] - lo).astype(np.uint16).tobytes(), w_ds[ce].tobytes(),
+                      x[src[ce]].tobytes(), y[src[ce]].tobytes()]
         total += _gz(d / f"t{i}.bin.gz", parts)
         index.append([int(lo), int(hi - lo), int(x[lo:hi].min()), int(y[lo:hi].min()),
                       int(x[lo:hi].max()), int(y[lo:hi].max())])
@@ -245,6 +255,10 @@ def _export_core(d: Path, tiles, tile_of, indptr, dst, w, ef, x, y, cfg) -> dict
     hrany (cíl jako rozdíl od začátku dlaždice, čas 0,1 s, třída u přímé hrany / 0 u zkratky) a
     souřadnice cílů mimo dlaždici."""
     core, cs, cd, cw, cf = build_core(indptr, dst, w, ef, tile_of, cfg["level"])
+    # zkratky delší než 6553 s (polní cesty přes velkou dlaždici) se do formátu nevejdou a do žádné
+    # izochrony nepatří (nejdelší čas je 2 h u kola; přímé hrany sítě jsou vždy kratší)
+    ok = (cw * 10 <= 65535) | (cf != 0)
+    cs, cd, cw, cf = cs[ok], cd[ok], cw[ok], cf[ok]
     deg_all = np.bincount(cs, minlength=len(core))
     if deg_all.max() > 255:
         raise RuntimeError("jádro: uzel se stupněm > 255")
@@ -252,18 +266,25 @@ def _export_core(d: Path, tiles, tile_of, indptr, dst, w, ef, x, y, cfg) -> dict
     if (cw * 10 > 65535).any():
         raise RuntimeError("jádro: zkratka delší než 6553 s")
     total = 0
+    # hrany jádra do dlaždice z jiných dlaždic (obrácený výpočet), podle cíle
+    cin = np.flatnonzero(tile_of[cs] != tile_of[cd])
+    cin = cin[np.argsort(cd[cin], kind="stable")]
+    cin_dst = cd[cin]
     for i, (lo, hi) in enumerate(tiles):
         nodes = lo + np.flatnonzero(core[lo:hi])
         e0, e1 = np.searchsorted(cs, lo), np.searchsorted(cs, hi)
         tgt = cd[e0:e1]
         ext = np.flatnonzero((tgt < lo) | (tgt >= hi)).astype(np.uint32)
+        ce = cin[np.searchsorted(cin_dst, lo):np.searchsorted(cin_dst, hi)]
         total += _gz(d / f"c{i}.bin.gz", [
-            b"CT01" + struct.pack("<IIII", len(nodes), e1 - e0, len(ext), 0),
+            b"CT01" + struct.pack("<IIII", len(nodes), e1 - e0, len(ext), 1),
             (nodes - lo).astype(np.uint16).tobytes(), x[nodes].tobytes(), y[nodes].tobytes(),
             deg_all[nodes].astype(np.uint8).tobytes(),
             (tgt - lo).astype(np.int32).tobytes(), w_ds[e0:e1].astype(np.uint16).tobytes(),
             cf[e0:e1].astype(np.uint8).tobytes(),
-            ext.tobytes(), x[tgt[ext]].tobytes(), y[tgt[ext]].tobytes()])
+            ext.tobytes(), x[tgt[ext]].tobytes(), y[tgt[ext]].tobytes(),
+            struct.pack("<I", len(ce)), cs[ce].astype(np.int32).tobytes(), (cd[ce] - lo).astype(np.uint16).tobytes(),
+            w_ds[ce].astype(np.uint16).tobytes(), x[cs[ce]].tobytes(), y[cs[ce]].tobytes()])
     return {"nodes": int(core.sum()), "edges": int(len(cs)), "mb": round(total / 1e6, 2), "bytes": total}
 
 
@@ -316,11 +337,13 @@ def export_transit(region: str, ranks: dict, out: Path):
         wide = int(max(arr_off.max(), dep_off.max()) > 65535)
         off_t = np.uint32 if wide else np.uint16
         flags = (tt.st_board.astype(np.uint8) | (tt.st_alight.astype(np.uint8) << 1))
+        # druh dopravy vzoru (route_type: 2 = vlak) – kolo s sebou jen do vlaku
+        pat_type = feed.route_type[tt.pat_route].astype(np.uint8)
         total += _gz(d / f"tt-{day:%Y%m%d}.bin.gz", [
-            b"TT03" + struct.pack("<IIIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr), wide),
+            b"TT03" + struct.pack("<IIIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr), wide | 2),
             tt.pat_stop_ptr.astype(np.uint32).tobytes(), tt.pat_stops.astype(np.uint32).tobytes(),
             tt.pat_trip_ptr.astype(np.uint32).tobytes(), t0_trip.astype(np.int32).tobytes(),
-            arr_off.astype(off_t).tobytes(), dep_off.astype(off_t).tobytes(), flags.tobytes()])
+            arr_off.astype(off_t).tobytes(), dep_off.astype(off_t).tobytes(), flags.tobytes(), pat_type.tobytes()])
         dates.append(day.isoformat())
         day += dt.timedelta(days=1)
     print(f"  [transit] {feed.n_stops:,} zastávek, {len(dates)} dní, {total / 1e6:.1f} MB gz "

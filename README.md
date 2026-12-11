@@ -9,7 +9,7 @@ slouží jako referenční implementace, se kterou se výpočet v prohlížeči 
 |-------|------|-------|
 | pěšky | OSM + DMR 5G | 4,8 km/h po rovině, sklon podle Toblerovy funkce (−5 % nejrychleji, +10 % ≈ 3,4 km/h), schody 2,6 km/h, respektuje `access`/`foot` |
 | kolo  | OSM + DMR 5G | 12–18 km/h po rovině podle typu cesty a povrchu; do kopce výkonový model (≥ 120 W: +5 % ≈ 8 km/h, +10 % ≈ 4,6 km/h, strměji tlačit 4 km/h), z kopce nejvýš 28 km/h (cesty 18); na chodníku bez povolení se kolo vede, schody se nese; jednosměrky s výjimkou pro cyklisty |
-| auto  | OSM | `maxspeed` (nebo výchozí pro třídu silnice) × koeficient provozu (0,60 do 50 km/h, 0,75 do 90, 0,88 nad), +12 s na semafor, jednosměrky; na dálnici se nelze připojit z boku |
+| auto  | OSM | `maxspeed` (nebo výchozí pro třídu silnice) × koeficient provozu (0,60 do 50 km/h, 0,75 do 90, 0,88 nad), +12 s na semafor, jednosměrky, zákazy odbočení (`type=restriction` přes uzel); na dálnici se nelze připojit z boku |
 | MHD   | CIS JŘ (celá ČR) + GTFS PID + IDS JMK + OSM | range RAPTOR, každý odjezd v okně (max. 4 přestupy), docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
 
 U MHD se počítá každý odjezd v okně (výchozí 10 minut = 10 odjezdů po minutě; delší okno
@@ -44,13 +44,23 @@ vozovka; když vozovka pochozí není (chodníky zakreslené zvlášť po obou s
 nahradí jednou čarou v ose ulice s časem rychlejší strany (`declutter.py: sidewalk_midlines`);
 přechody u skrytých chodníků se skryjí taky. Výpočet dostupnosti všechno používá dál.
 
-**Auto v malém měřítku**: mimo okolí výchozího bodu se kreslí dálnice a silnice I. a II. třídy,
-všechny ulice až od zoomu 12 pro výřez mapy (dotáhnou se při přiblížení). Časy jsou přesné
-i tak – počítá se nad jádrem sítě (viz níže).
+**Auto a kolo v malém měřítku**: mimo okolí výchozího bodu se kreslí hlavní silnice (auto: dálnice,
+I. a II. třída), všechny ulice až od zoomu 12 pro výřez mapy (dotáhnou se při přiblížení). Časy jsou
+přesné i tak – počítá se nad jádrem sítě (viz níže).
 
-**MHD s kolem nebo autem**: v panelu MHD „Na zastávku: pěšky / kolem / autem (P+R)“. Kolem
-k libovolné zastávce (+1 min zamknout), autem ke stanicím metra a vlaku (+3 min zaparkovat), dál
-MHD a pěšky; mapa ukazuje i dosah kolem/autem rovnou.
+**Směr „z bodu / do bodu“**: „do bodu“ počítá, odkud se do bodu dostanete (u MHD s příjezdem do
+zvoleného času, např. kde bydlet, abyste byli v 8:00 v práci). Silniční sítě obráceně po hranách
+(obrácené hrany dlaždice si prohlížeč sestaví sám, z jiných dlaždic má tabulku vjezdů), MHD
+nad jízdním řádem s obráceným časem (RAPTOR pak počítá nejpozdější odjezd). Kombinace MHD
+s kolem/autem zatím jen pro směr „z bodu“.
+
+**Sdílení**: adresa stránky nese celý stav (výpočty, způsoby, body, časy, barvy, jízdní řád, výřez
+mapy) a průběžně se aktualizuje; „Sdílet odkaz“ ji zkopíruje.
+
+**MHD s kolem nebo autem**: v panelu MHD „Na zastávku: pěšky / autem (P+R) / kolo nechat / kolo do
+vlaku“. Kolo nechat: kolem k libovolné zastávce (+1 min zamknout), dál MHD a pěšky. Autem ke stanicím
+metra a vlaku (+3 min zaparkovat). Kolo do vlaku: kolem k nádraží, jen vlaky (kolo s sebou, i přestupy)
+a od vlaku dál kolem – odchod se počítá po síti pro kolo. Mapa ukazuje i dosah kolem/autem rovnou.
 
 **Víc výpočtů najednou** („+ porovnat s jiným místem nebo způsobem“): každý výpočet (A, B, …)
 má vlastní způsob dopravy a výchozí bod, časy a jízdní řád jsou společné. Ukázat místa
@@ -172,7 +182,7 @@ Co k tomu přispívá:
 ## Omezení a další kroky
 
 - Auto bez reálné dopravy (otevřená data o rychlostech v ČR nejsou); koeficienty jsou
-  heuristika. Bez odbočovacích zákazů.
+  heuristika. Zákazy odbočení přes cestu (~1 200 v ČR) se zatím vynechávají.
 - Stanice metra jako paušál 90 s; GTFS `pathways` PID nemají u většiny stanic časy.
 - Polohy zastávek celostátních jízdních řádů nejsou oficiální (CIS JŘ je nepublikuje):
   86 % autobusových a MHD zastávek je z komunitního převodu JrUtil (data.jr.ggu.cz), vlakové
