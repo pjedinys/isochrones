@@ -48,7 +48,8 @@ def test_browser_engine_matches_python():
     meta = json.loads((SITE / "data" / "meta.json").read_text(encoding="utf-8"))
     cases = [("walk", 50.08755, 14.42115, 30), ("bike", 50.08755, 14.42115, 30),
              ("car", 50.08755, 14.42115, 60), ("car", 49.1951, 16.6081, 45)]
-    queries = [{"lat": la, "lon": lo, "mode": m, "minutes": mi, "probes": PROBES} for m, la, lo, mi in cases]
+    # auto: plný detail všech dosažených dlaždic (jinak jen jádro mimo okolí bodu – viz test_lod.py)
+    queries = [{"lat": la, "lon": lo, "mode": m, "minutes": mi, "probes": PROBES, "view": "all"} for m, la, lo, mi in cases]
     dep = None
     if "transit" in meta:
         day = dt.date.fromisoformat(meta["transit"]["dates"][min(3, len(meta["transit"]["dates"]) - 1)])

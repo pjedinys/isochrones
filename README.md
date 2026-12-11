@@ -38,8 +38,15 @@ jinak by se nevešla do paměti). Po úpravě jen `web/` stačí `export --app-o
 Mapa kreslí **dosažené úseky ulic obarvené podle času** (u MHD ulice, kam se dojde od
 zastávek). Změna časových hranic jen přebarví mapu; výpočet se opakuje, až když je nejdelší
 čas větší než spočítaný. Barvy po pásmech, nebo plynule (jeden horní čas, barva podle
-přesného času). Chodník zakreslený vedle silnice (`footway=sidewalk`) se v mapě skryje, když
-vedle něj vede pochozí vozovka – výpočet ho dál používá.
+přesného času). Jedna čára na ulici: chodník zakreslený vedle silnice (`footway=sidewalk`, i neoznačená
+pěšina `highway=footway` souběžná s ulicí) se v mapě skryje, když vedle něj do 28 m vede pochozí
+vozovka; když vozovka pochozí není (chodníky zakreslené zvlášť po obou stranách), oba chodníky se
+nahradí jednou čarou v ose ulice s časem rychlejší strany (`declutter.py: sidewalk_midlines`);
+přechody u skrytých chodníků se skryjí taky. Výpočet dostupnosti všechno používá dál.
+
+**Auto v malém měřítku**: mimo okolí výchozího bodu se kreslí dálnice a silnice I. a II. třídy,
+všechny ulice až od zoomu 12 pro výřez mapy (dotáhnou se při přiblížení). Časy jsou přesné
+i tak – počítá se nad jádrem sítě (viz níže).
 
 **MHD s kolem nebo autem**: v panelu MHD „Na zastávku: pěšky / kolem / autem (P+R)“. Kolem
 k libovolné zastávce (+1 min zamknout), autem ke stanicím metra a vlaku (+3 min zaparkovat), dál
@@ -81,7 +88,8 @@ vzdálenosti `čas × vmax` (u MHD i kolem dosažených zastávek) a drží je v
 |---|---|
 | `meta.json` | módy, parametry, dny s jízdními řády |
 | `<mód>/index.json` | dlaždice `[první uzel, počet, x0, y0, x1, y1]`, `vmax` (m/s) |
-| `<mód>/t<i>.bin.gz?v=<verze>` | `IT02`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici, bit „nekreslit“ pro souběžné čáry |
+| `<mód>/t<i>.bin.gz?v=<verze>` | `IT02`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici, bit „nekreslit“ pro souběžné čáry, u auta třída silnice, u chůze úseky osy ulice |
+| `car/c<i>.bin.gz?v=<verze>` | `CT01`: jádro dlaždice – uzly jádra, hrany (přímé s třídou / zkratky), souřadnice cílů mimo dlaždici |
 | `transit/stops.bin.gz` | `TR03`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy, napojení na síť kola a auta (B+R, P+R) |
 | `transit/tt-YYYYMMDD.bin.gz` | `TT03`: jízdní řád dne pro RAPTOR (vzory, spoje, časy od začátku spoje) |
 
@@ -107,7 +115,13 @@ Formáty zapisuje `izochrony/export.py` a čte `web/worker.js`.
    měly stovky MB.
    `tests/test_rraptor.py` ověřuje, že range RAPTOR dá pro každý odjezd totéž co samostatný
    RAPTOR (náhodné jízdní řády s omezením nástupu/výstupu, předjížděním a přestupy).
-4. **Kreslení** (`web/index.html`): vlastní canvas vrstva, úseky dávkově po barvách,
+4. **Jádro sítě auta** (`core.py`, overlay ve stylu CRP): uzly na hranici dlaždic a silnice do
+   II. třídy (15 % uzlů i hran), hrany jádra = přechody hranice + přesné zkratky přes vedlejší ulice
+   uvnitř dlaždice; zkratka, kterou nahradí jiná cesta jádrem stejně dlouhá, se vynechá. Prohlížeč
+   počítá nad detailem tam, kde je načtený (okolí bodu, dosažené dlaždice ve výřezu od zoomu 12),
+   jinde nad jádrem – časy v uzlech jádra jsou přesně jako v plné síti (`tests/test_lod.py`),
+   uvnitř dlaždice stačí Dijkstra z jejích hraničních uzlů. Jádro celé ČR má 2,6 MB (detail 12 MB).
+5. **Kreslení** (`web/index.html`): vlastní canvas vrstva, úseky dávkově po barvách,
    částečně dosažené úseky uříznuté přesně na limitu.
 
 Python verze téhož (`graph.py`, `raptor.py`, `transit.py`, `isochrone.py`) je reference;
@@ -163,6 +177,10 @@ Co k tomu přispívá:
 - Polohy zastávek celostátních jízdních řádů nejsou oficiální (CIS JŘ je nepublikuje):
   86 % autobusových a MHD zastávek je z komunitního převodu JrUtil (data.jr.ggu.cz), vlakové
   stanice z OSM (kód SR70), zbytek odhadem; ~5 % zastávek polohu nemá a spoje je vynechají.
+  Poloha podle názvu může patřit stejnojmenné obci jinde – proto se každý spoj kontroluje: kdyby
+  na úseku „letěl“ (> 150 km/h na > 3 km), zůstane nejdelší věrohodná posloupnost jeho zastávek
+  a ostatní se hledají stejným názvem u sousedů ve spoji (~11 tis. zastavení), jinak je spoj
+  vynechá (~9 tis.).
 - Stanoviště (nástupiště) autobusových zastávek mimo PID v datech nejsou – zastávka = název.
 - Počet obyvatel v dosahu: napojit síť obyvatel (GEOSTAT 2021, 1 km).
 - Export ploch (GeoJSON) je jen v Python části (`izochrony/polygons.py`), ne na stránce.

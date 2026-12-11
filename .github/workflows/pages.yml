@@ -147,8 +147,8 @@ jobs:
           python -m izochrony export --region cz --out site
           du -sh site site/data/*
 
-      - name: Výpočet v prohlížeči = Python reference (worker.js v Node)
-        run: python -m pytest -q tests/test_js_engine.py
+      - name: Výpočet v prohlížeči = Python reference, jádro sítě = plný detail (worker.js v Node)
+        run: python -m pytest -q tests/test_js_engine.py tests/test_lod.py
 
       - uses: actions/upload-pages-artifact@v3
         with:

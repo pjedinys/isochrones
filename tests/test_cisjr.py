@@ -378,6 +378,32 @@ def test_stop_located_by_trip_neighbours(tmp_path):
     assert len(_times(g, "b1")) == 3
 
 
+def test_same_name_village_elsewhere_relocated_per_trip(tmp_path):
+    """'Ves,obec' a 'Ves,náves' mají podle názvu polohu stejnojmenné obce o 250 km dál: spoj by tam
+    "letěl". Pro tento spoj se najdou stejnojmenné zastávky u jeho sousedů; vzdálená zůstane jiným spojům."""
+    ci = CoordIndex()
+    ci.add_layer("a", [("Obec,A", 50.00, 14.00), ("Ves,obec", 49.00, 17.00), ("Ves,náves", 49.001, 17.001),
+                       ("Obec,D", 50.03, 14.03), ("Daleko,X", 49.01, 17.01)])
+    ci.add_layer("b", [("Ves,obec", 50.012, 14.012), ("Ves", 50.016, 14.016)])
+    days = [D(2026, 12, 14)]
+    near = [("Obec,,A", None, "07:00:00", None, None, None), ("Ves,,obec", "07:05:00", "07:05:00", None, None, None),
+            ("Ves,,náves", "07:07:00", "07:07:00", None, None, None), ("Obec,,D", "07:15:00", None, None, None, None)]
+    far = [("Ves,,obec", None, "08:00:00", None, None, None), ("Daleko,,X", "08:05:00", None, None, None, None)]
+    xml = netex_jdf("870003", "2026-01-01", "2027-12-31", [("2026-12-01", _bits(D(2026, 12, 1), days), near),
+                                                          ("2026-12-01", _bits(D(2026, 12, 1), days), far)])
+    out = tmp_path / "g.zip"
+    st = cisjr.build(out, WIN, Sources(bus=[_zip(tmp_path / "bus.zip", {"NX-PI-01_CZ_CISJR-JDF_LINE-1_20261209.xml": xml})]), ci)
+    g = _read(out)
+    by_id = {r["stop_id"]: r for r in g["stops.txt"]}
+    seq = [by_id[r["stop_id"]] for r in g["stop_times.txt"] if r["trip_id"] == "b1"]
+    assert [r["stop_name"] for r in seq] == ["Obec,A", "Ves,obec", "Ves,náves", "Obec,D"]
+    assert (seq[1]["stop_lat"], seq[1]["cis_coord_source"]) == ("50.012000", "b_spoj")
+    assert (seq[2]["stop_lat"], seq[2]["cis_coord_source"]) == ("50.016000", "b_spoj")
+    far_seq = [by_id[r["stop_id"]] for r in g["stop_times.txt"] if r["trip_id"] == "b2"]
+    assert far_seq[0]["stop_lat"] == "49.000000"          # vzdálený spoj má původní polohu
+    assert st["stop_times_relocated"] == 2 and st["stops_teleport"] == 0
+
+
 def test_implausible_stop_position_is_dropped(tmp_path):
     """Zastávka s chybnou polohou (spoj by jel > 150 km/h tam i zpět) ztratí souřadnice; sousedé ne."""
     ci = CoordIndex()
@@ -390,5 +416,5 @@ def test_implausible_stop_position_is_dropped(tmp_path):
     st = cisjr.build(out, WIN, Sources(bus=[_zip(tmp_path / "bus.zip", {"NX-PI-01_CZ_CISJR-JDF_LINE-1_20261209.xml": xml})]), ci)
     g = _read(out)
     assert {s["stop_name"] for s in g["stops.txt"]} == {"Obec,A", "Obec,C", "Obec,D"}
-    assert st["stops_implausible"] == 1 and st["trips"] == 2
+    assert st["stops_teleport"] == 1 and st["trips"] == 2
     assert [r["stop_sequence"] for r in g["stop_times.txt"] if r["trip_id"] == "b1"] == ["1", "2", "3"]

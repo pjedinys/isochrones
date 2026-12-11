@@ -29,11 +29,16 @@ import numpy as np
 
 from . import config as C
 from .graph import Graph, to_merc
-from .declutter import hidden_edges
+from .osm_graph import EF_CROSSING, EF_FOOTWAY, EF_SIDEWALK
+from .core import build_core
+from .declutter import hidden_edges, sidewalk_midlines
 from .gtfs import TRANSFER_SLACK_S, Timetable, default_feed, load_feed
 from .transit import TransitLinks, access_links
 
 MAX_TILE_NODES = 16_000
+# jádro sítě pro auto (izochrony/core.py): uzly na hranici dlaždic + silnice do II. třídy; v malém
+# měřítku se kreslí jen ty (a dálnice, I. tř.), detail dlaždic se dotahuje pro výřez mapy
+CORE = {"car": {"level": 3, "draw": 3, "detail_zoom": 12}}
 # pevný rozsah pro Z-pořadí (EPSG:3857, s rezervou kolem ČR) – stejný pro všechny módy
 EXTENT = (1_300_000.0, 6_150_000.0, 2_150_000.0, 6_650_000.0)
 MAX_MINUTES = {"walk": 120, "bike": 120, "car": 180, "transit": 120}
@@ -122,11 +127,22 @@ def export_graph(region: str, mode: str, out: Path):
     w_ds = np.clip(np.round(w * 10), 1, 65535).astype(np.uint16)
     # souběžné čáry (chodník podél silnice ap.) jen skrýt v mapě; auto: dvojice jednosměrek
     # u frontu dosahu nesedí, proto jen chůze a kolo
-    hide = None
+    hide, mid = None, None
     if mode in ("walk", "bike") and ef is not None:
-        hide = hidden_edges(indptr, dst, x.astype(np.float64), y.astype(np.float64),
-                            1 / np.cos(np.radians(49.8)), ef)
+        sc = 1 / np.cos(np.radians(49.8))
+        swl = (ef & (EF_SIDEWALK | (EF_FOOTWAY if mode == "walk" else 0))) != 0
+        hide = hidden_edges(indptr, dst, x.astype(np.float64), y.astype(np.float64), sc, swl)
         print(f"  [{mode}] skryté souběžné čáry: {hide.mean():.1%} hran", flush=True)
+        if mode == "walk":
+            # i neoznačené pěšiny (highway=footway bez footway=*) se chovají jako chodník: u široké
+            # ulice se skryjí, dvojice po stranách ulice bez pochozí vozovky -> jedna čára v ose ulice
+            h2, segs = sidewalk_midlines(indptr, dst, w, x.astype(np.float64), y.astype(np.float64), sc,
+                                         swl, hide, C.WALK_KMH, C.OFFNET_DETOUR)
+            hide = hide | h2
+            hide |= _hidden_crossings(indptr, dst, x, y, sc, ef, hide & swl)
+            mid = _midline_arrays(segs)
+            print(f"  [{mode}] dvojice chodníků -> osa ulice: {len(segs):,} úseků, skryto celkem {hide.mean():.1%} hran",
+                  flush=True)
     if (w * 10 > 65535).any():
         raise RuntimeError(f"{mode}: hrana delší než 6553 s")
     if deg.max() > 255:
@@ -138,12 +154,24 @@ def export_graph(region: str, mode: str, out: Path):
     d.mkdir(parents=True)
     tiles = quadtree_tiles(codes)
     index, total = [], 0
+    # třída silnice u hran (bity osm_graph.CLASS_BITS) – kreslení podle měřítka; jen módy s jádrem
+    cls = ef if (mode in CORE and ef is not None) else None
+    core_info = None
+    if cls is not None:
+        tile_of = np.empty(g.n, np.int64)
+        for i, (lo, hi) in enumerate(tiles):
+            tile_of[lo:hi] = i
+        core_info = _export_core(d, tiles, tile_of, indptr, dst, w, ef, x, y, CORE[mode])
+        total += core_info.pop("bytes")
+        print(f"  [{mode}] jádro: {core_info['nodes']:,} uzlů, {core_info['edges']:,} hran "
+              f"({core_info['edges'] / len(dst):.1%}), {core_info['mb']} MB gz", flush=True)
     for i, (lo, hi) in enumerate(tiles):
         e0, e1 = indptr[lo], indptr[hi]
         tdst = dst[e0:e1]
         tsrc = src[e0:e1]
         ext = np.flatnonzero((tdst < lo) | (tdst >= hi)).astype(np.uint32)
-        flags = (0 if snap[lo:hi].all() else 1) | (2 if hide is not None else 0)
+        flags = (0 if snap[lo:hi].all() else 1) | (2 if hide is not None else 0) | (4 if cls is not None else 0)
+        flags |= 8 if mid is not None else 0
         parts = [b"IT02" + struct.pack("<IIII", hi - lo, e1 - e0, len(ext), flags),
                  x[lo:hi].tobytes(), y[lo:hi].tobytes(),
                  np.diff(indptr[lo:hi + 1]).astype(np.uint8).tobytes(),
@@ -154,15 +182,89 @@ def export_graph(region: str, mode: str, out: Path):
             parts.append(snap[lo:hi].astype(np.uint8).tobytes())
         if flags & 2:
             parts.append(np.packbits(hide[e0:e1], bitorder="little").tobytes())
+        if flags & 4:
+            parts.append(cls[e0:e1].astype(np.uint8).tobytes())
+        if flags & 8:   # úseky osy ulice (jen kreslení): patří dlaždici prvního uzlu chodníku
+            sel = slice(*np.searchsorted(mid["tile_key"], [lo, hi]))
+            parts.append(struct.pack("<I", sel.stop - sel.start))
+            parts += [mid[k][sel].tobytes() for k in ("x1", "y1", "x2", "y2", "na1", "nb1", "na2", "nb2",
+                                                      "oa1", "ob1", "oa2", "ob2", "t")]
         total += _gz(d / f"t{i}.bin.gz", parts)
         index.append([int(lo), int(hi - lo), int(x[lo:hi].min()), int(y[lo:hi].min()),
                       int(x[lo:hi].max()), int(y[lo:hi].max())])
-    (d / "index.json").write_text(json.dumps({"n": int(g.n), "e": int(len(dst)), "vmax": round(v_bound, 4),
-                                              "tiles": index}, separators=(",", ":")))
+    idx = {"n": int(g.n), "e": int(len(dst)), "vmax": round(v_bound, 4), "tiles": index}
+    if core_info:
+        idx["core"] = {**CORE[mode], **core_info}
+    (d / "index.json").write_text(json.dumps(idx, separators=(",", ":")))
     print(f"  [{mode}] {g.n:,} uzlů, {len(tiles)} dlaždic, {total / 1e6:.1f} MB gz, "
           f"vmax {v_bound:.2f} m/s ({time.time() - t0:.0f} s)", flush=True)
-    return rank, {"n": int(g.n), "e": int(len(dst)), "tiles": len(tiles), "mb": round(total / 1e6, 1),
-                  "vmax": round(v_bound, 4)}
+    info = {"n": int(g.n), "e": int(len(dst)), "tiles": len(tiles), "mb": round(total / 1e6, 1), "vmax": round(v_bound, 4)}
+    if core_info:
+        info["core"] = idx["core"]
+    return rank, info
+
+
+def _hidden_crossings(indptr, dst, x, y, sc, ef, hidden_sw) -> np.ndarray:
+    """Přechod (do 30 m), jehož konec leží na skrytém chodníku, se taky skryje – ulici už kreslí
+    vozovka nebo osa ulice a přechod by z ní trčel jako krátká příčka."""
+    n = len(indptr) - 1
+    src = np.repeat(np.arange(n, dtype=np.int64), np.diff(indptr))
+    touch = np.zeros(n, bool)
+    touch[src[hidden_sw]] = True
+    touch[dst[hidden_sw]] = True
+    ln = np.hypot(x[dst].astype(np.float64) - x[src], y[dst].astype(np.float64) - y[src]) / sc
+    return ((ef & EF_CROSSING) != 0) & (touch[src] | touch[dst]) & (ln <= 30.0)
+
+
+def _midline_arrays(segs) -> dict:
+    """Úseky osy ulice do polí seřazených podle uzlu chodníku, který je vytvořil (= dlaždice)."""
+    def ds(v):
+        return np.clip(np.round(np.asarray(v, np.float64) * 10), 0, 65535).astype(np.uint16)
+
+    if not segs:
+        z = np.zeros(0)
+        return {k: z.astype(np.int32) for k in ("tile_key", "x1", "y1", "x2", "y2", "na1", "nb1", "na2", "nb2")} | \
+               {k: z.astype(np.uint16) for k in ("oa1", "ob1", "oa2", "ob2", "t")}
+    e1 = [s[0] for s in segs]
+    e2 = [s[1] for s in segs]
+    key = np.array([e[2] for e in e1], np.int64)
+    o = np.argsort(key, kind="stable")
+    out = {"tile_key": key[o],
+           "x1": np.round([e[0] for e in e1]).astype(np.int32)[o], "y1": np.round([e[1] for e in e1]).astype(np.int32)[o],
+           "x2": np.round([e[0] for e in e2]).astype(np.int32)[o], "y2": np.round([e[1] for e in e2]).astype(np.int32)[o],
+           "na1": np.array([e[2] for e in e1], np.int32)[o], "nb1": np.array([e[4] for e in e1], np.int32)[o],
+           "na2": np.array([e[2] for e in e2], np.int32)[o], "nb2": np.array([e[4] for e in e2], np.int32)[o],
+           "oa1": ds([e[3] for e in e1])[o], "ob1": ds([e[5] for e in e1])[o],
+           "oa2": ds([e[3] for e in e2])[o], "ob2": ds([e[5] for e in e2])[o],
+           "t": ds([s[2] for s in segs])[o]}
+    return out
+
+
+def _export_core(d: Path, tiles, tile_of, indptr, dst, w, ef, x, y, cfg) -> dict:
+    """Jádro po dlaždicích: CT01 = uzly jádra dlaždice (místní index, souřadnice, stupeň), jejich
+    hrany (cíl jako rozdíl od začátku dlaždice, čas 0,1 s, třída u přímé hrany / 0 u zkratky) a
+    souřadnice cílů mimo dlaždici."""
+    core, cs, cd, cw, cf = build_core(indptr, dst, w, ef, tile_of, cfg["level"])
+    deg_all = np.bincount(cs, minlength=len(core))
+    if deg_all.max() > 255:
+        raise RuntimeError("jádro: uzel se stupněm > 255")
+    w_ds = np.clip(np.round(cw * 10), 1, 65535)
+    if (cw * 10 > 65535).any():
+        raise RuntimeError("jádro: zkratka delší než 6553 s")
+    total = 0
+    for i, (lo, hi) in enumerate(tiles):
+        nodes = lo + np.flatnonzero(core[lo:hi])
+        e0, e1 = np.searchsorted(cs, lo), np.searchsorted(cs, hi)
+        tgt = cd[e0:e1]
+        ext = np.flatnonzero((tgt < lo) | (tgt >= hi)).astype(np.uint32)
+        total += _gz(d / f"c{i}.bin.gz", [
+            b"CT01" + struct.pack("<IIII", len(nodes), e1 - e0, len(ext), 0),
+            (nodes - lo).astype(np.uint16).tobytes(), x[nodes].tobytes(), y[nodes].tobytes(),
+            deg_all[nodes].astype(np.uint8).tobytes(),
+            (tgt - lo).astype(np.int32).tobytes(), w_ds[e0:e1].astype(np.uint16).tobytes(),
+            cf[e0:e1].astype(np.uint8).tobytes(),
+            ext.tobytes(), x[tgt[ext]].tobytes(), y[tgt[ext]].tobytes()])
+    return {"nodes": int(core.sum()), "edges": int(len(cs)), "mb": round(total / 1e6, 2), "bytes": total}
 
 
 def export_transit(region: str, ranks: dict, out: Path):

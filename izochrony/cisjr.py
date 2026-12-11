@@ -25,7 +25,11 @@ Souřadnice: oficiální data žádné nemají (JDF je nemá, NeTEx má prázdn�
            3) 'obec,místo' bez shody: místo do 10 km od středu obce (*_obec);
            4) místo do 5 km od sousedních zastávek spoje (*_okoli);
            holý název bez obce se v OSM/PID přímo nehledá (bývá to zastávka MHD jiného města).
-  kontrola: zastávka, do/z které by spoje většinou jely > 150 km/h, souřadnice ztratí.
+  kontrola po spojích: spoj, který by na úseku "letěl" (> 150 km/h na > 3 km), má zastávku
+           s polohou stejnojmenné obce jinde; zůstane nejdelší věrohodná posloupnost jeho zastávek,
+           ostatní se hledají stejným názvem do 5 km od sousedů v ní (zvláštní zastávka jen pro tyto
+           spoje, *_spoj), jinak je spoj vynechá. Zastávka, do/z které by spoje většinou jely
+           > 150 km/h, souřadnice ztratí.
 Zastávky bez souřadnic se z jízdních řádů vynechají (spoj jede dál, jen tam nelze nastoupit),
 s --keep-unlocated zůstanou s prázdnými souřadnicemi.
 
@@ -329,6 +333,9 @@ class CoordIndex:
                 disp[town][town_name] += 1
                 towns[town].append((lat, lon))
                 self._place_towns[place].add(town)
+        self._tp = defaultdict(list)    # (obec, místo) -> body; obec "" = holý název
+        for town_name, place, lat, lon, src in self._raw:
+            self._tp[(loose_key(town_name) if town_name else "", place)].append((lat, lon, src))
         self._town_disp = {t: max(d, key=d.get) for t, d in disp.items()}
         self._town_c = {}
         for t, pts in towns.items():
@@ -405,6 +412,26 @@ class CoordIndex:
         n0 = min(cands, key=dist)
         cl = [p for p in cands if math.hypot((p[0] - n0[0]) * 111_320, (p[1] - n0[1]) * 111_320 * kc) < 800]
         return (sum(p[0] for p in cl) / len(cl), sum(p[1] for p in cl) / len(cl), n0[2] + "_okoli")
+
+    def near_name(self, name: str, lat: float, lon: float, radius: float = 5000.0):
+        """Stejný název (obec i místo) nejblíž bodu do radius; pak zastávka pojmenovaná jen obcí
+        ('Chlumčany' pro 'Chlumčany,obec'), u holého názvu místo v libovolné obci. Pro zastávky,
+        jejichž poloha podle názvu patří stejnojmenné obci jinde (bod = sousedé ve spoji)."""
+        if not self._ready:
+            self._prepare()
+        parts = name_key(name).split(",")
+        town, place = (loose_key(parts[0]) if len(parts) > 1 else ""), place_key(parts[-1])
+        tiers = [self._tp.get((town, place), [])]
+        tiers.append(self._tp.get(("", town), []) if town else self._places.get(place, []))
+        kc = math.cos(math.radians(lat))
+        dist = lambda p: math.hypot((p[0] - lat) * 111_320, (p[1] - lon) * 111_320 * kc)
+        for pts in tiers:
+            cands = [p for p in pts if dist(p) < radius]
+            if cands:
+                n0 = min(cands, key=dist)
+                cl = [p for p in cands if math.hypot((p[0] - n0[0]) * 111_320, (p[1] - n0[1]) * 111_320 * kc) < 800]
+                return (sum(p[0] for p in cl) / len(cl), sum(p[1] for p in cl) / len(cl), n0[2] + "_spoj")
+        return None
 
     def rail(self, code: str, name: str):
         if code in self.rail_code:
@@ -829,6 +856,7 @@ class GtfsWriter:
         self.counter = defaultdict(int)
         self.trip_info: dict[str, tuple[int, int]] = {}
         self.stats = defaultdict(int)
+        self.teleported: set[str] = set()
         tmp.mkdir(parents=True, exist_ok=True)
         self.tmp = tmp
         self._tf = open(tmp / "trips.txt", "w", encoding="utf-8", newline="")
@@ -838,10 +866,10 @@ class GtfsWriter:
         self.sw.writerow(["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence",
                           "pickup_type", "drop_off_type"])
 
-    def _stop(self, kind: str, key: str, name: str):
+    def _stop(self, kind: str, key: str, name: str, at=None):
         rec = self.stops.get((kind, key))
         if rec is None:
-            c = self.coords.rail(key, name) if kind == "R" else self.coords.bus(name)
+            c = at or (self.coords.rail(key, name) if kind == "R" else self.coords.bus(name))
             if kind == "R":
                 sid = "R" + re.sub(r"[^0-9A-Za-z]", "", key)
             else:
@@ -895,6 +923,7 @@ class GtfsWriter:
                 o[2], o[3], o[4] = d, _comb(o[3], pk), _comb(o[4], dr)
                 continue
             out.append([rec, a, d, pk, dr])
+        out = self._fix_teleports(out)
         if len(out) < 2:
             st["trips_no_coords" if unl else "trips_short"] += 1
             for r in unl:
@@ -927,6 +956,60 @@ class GtfsWriter:
         self.trip_info[tid] = (rid, final)
         self._check_speeds(out)
         return True
+
+    @staticmethod
+    def _plausible(la1, lo1, t1, la2, lo2, t2) -> bool:
+        d = math.hypot((la2 - la1) * 111_320, (lo2 - lo1) * 111_320 * math.cos(math.radians(la1)))
+        return d <= 3000 or d / max(t2 - t1, 60) * 3.6 <= SPEED_KMH
+
+    def _fix_teleports(self, out: list) -> list:
+        """Spoj bus/MHD, který by na úseku "letěl": některá zastávka má polohu stejnojmenné obce
+        jinde (poloha je podle názvu a stejný název = jedna zastávka). Zůstane nejdelší posloupnost
+        zastávek bez nevěrohodných úseků (při shodě ta, která pokrývá víc spoje); ostatní se hledají
+        stejným názvem u sousedů v posloupnosti (zastávka zvlášť pro tyto spoje), jinak se vynechají."""
+        n = len(out)
+        if n < 2 or any(o[0][7] != "J" for o in out):
+            return out
+
+        def ok(i, j):
+            r1, r2 = out[i][0], out[j][0]
+            return self._plausible(r1[2], r1[3], out[i][2], r2[2], r2[3], out[j][1])
+
+        if all(ok(i, i + 1) for i in range(n - 1)):
+            return out
+        best, prev, first = [1] * n, [-1] * n, list(range(n))
+        for j in range(n):
+            for i in range(j):
+                if (best[i] + 1, j - first[i]) > (best[j], j - first[j]) and ok(i, j):
+                    best[j], prev[j], first[j] = best[i] + 1, i, first[i]
+        j = max(range(n), key=lambda k: (best[k], k - first[k]))
+        keep = []
+        while j >= 0:
+            keep.append(j)
+            j = prev[j]
+        keep.reverse()
+        res, kset = [], set(keep)
+        for i, o in enumerate(out):
+            if i in kset:
+                res.append(o)
+                continue
+            rec = o[0]
+            p = max((k for k in keep if k < i), default=None)
+            q = min((k for k in keep if k > i), default=None)
+            anch = [k for k in (p, q) if k is not None]
+            lat = sum(out[k][0][2] for k in anch) / len(anch)
+            lon = sum(out[k][0][3] for k in anch) / len(anch)
+            c = self.coords.near_name(rec[1], lat, lon)
+            if c and all(self._plausible(out[k][0][2], out[k][0][3], out[k][2], c[0], c[1], o[1]) if k < i else
+                         self._plausible(c[0], c[1], o[2], out[k][0][2], out[k][0][3], out[k][1]) for k in anch):
+                key = f"{rec[0]}@{c[0]:.4f},{c[1]:.4f}"
+                res.append([self._stop("J", key, rec[1], at=c), o[1], o[2], o[3], o[4]])
+                self.stats["stop_times_relocated"] += 1
+            else:
+                rec[6] += 1
+                self.teleported.add(rec[0])
+                self.stats["stop_times_teleport"] += 1
+        return res
 
     def _check_speeds(self, out: list):
         """Hledá zastávku se zjevně chybnou polohou: spoj by do ní i z ní musel jet nevěrohodně rychle
@@ -1113,6 +1196,7 @@ class GtfsWriter:
             "stops_unlocated_rail": sum(1 for r in unl if r[7] == "R"), "stops_implausible": len(bad),
             "coord_sources": dict(src), "routes_by_type": dict(sorted(rt_routes.items())),
             "services": len(self.services), "calendar_dates": len(cd),
+            "stops_teleport": len(self.teleported),
             "trips_per_day": {str(t): {win.day(i).isoformat(): c[i] for i in range(win.n)}
                               for t, c in sorted(per_day.items())},
             "unlocated_top": [(r[1], r[6], r[4]) for r in sorted(unl, key=lambda r: -r[6])[:60]],

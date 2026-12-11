@@ -16,7 +16,8 @@ const out = [];
 for (const q of queries) {
   const r = await engine.compute(q, () => {});
   let reached = 0;
-  for (const t of r.a.nt) if (t !== 65535) reached++;
+  const nReal = r.a.nt.length - (r.meta.draw_only_nodes || 0);   // osa ulice je jen pro kreslení
+  for (let i = 0; i < nReal; i++) if (r.a.nt[i] !== 65535) reached++;
   out.push({ reached, segments: r.meta.segments, probes: r.meta.probes, stops_reached: r.meta.stops_reached ?? null });
 }
 process.stdout.write(JSON.stringify(out));

@@ -120,7 +120,7 @@ class Graph:
     indices: np.ndarray
     weights: np.ndarray
     gi: tuple
-    eflag: np.ndarray | None = None   # 1 = chodník podél silnice (jen pro zobrazení)
+    eflag: np.ndarray | None = None   # bit 0 chodník podél silnice, bity 1..6 třída (osm_graph.CLASS_BITS)
 
     @classmethod
     def load(cls, region: str, mode: str) -> "Graph":

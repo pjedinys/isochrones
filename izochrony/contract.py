@@ -32,8 +32,8 @@ def undirected_adjacency(n, src, dst, w, x, y, flag=None):
     t_ba = np.full(m, np.inf, np.float32)   # čas b -> a
     np.minimum.at(t_ab, grp[fwd], w[fwd])
     np.minimum.at(t_ba, grp[~fwd], w[~fwd])
-    fl = np.ones(m, np.uint8)               # příznak páru = AND obou směrů
-    np.minimum.at(fl, grp, fl_e)
+    fl = np.full(m, 255, np.uint8)          # příznaky páru = bitový AND obou směrů
+    np.bitwise_and.at(fl, grp, fl_e)
     del grp, fwd, w, fl_e
     ua, ub = a[first], b[first]
     del a, b, first

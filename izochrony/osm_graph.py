@@ -32,6 +32,28 @@ from .profiles import PROFILES, TAG_KEYS
 
 MODES = ("walk", "bike", "car")
 WAY_SIDEWALK = 4   # footway=sidewalk: na mapě skrýt, když vedle vede pochozí silnice
+WAY_CROSSING = 8   # footway=crossing (přechod)
+WAY_FOOTWAY = 16   # highway=footway bez footway=* (často neoznačený chodník podél ulice)
+
+# Příznaky hran (eflag, uint8): bit 0 = chodník podél silnice; bity 1..5 = třída silnice tak, že
+# bit k znamená "aspoň tak důležitá jako úroveň k" (1 dálnice/silnice pro motorová vozidla,
+# 2 silnice I. tř., 3 II. tř., 4 III. tř., 5 místní a obytné ulice; ostatní žádný); bit 6 = přechod,
+# bit 7 = pěšina highway=footway bez upřesnění (jen pro kreslení). Kontrakce řetězců
+# skládá příznaky bitovým AND -> řetězec dostane nejméně důležitou třídu (bez děr v hlavních silnicích
+# to nevadí: třída se mění v křižovatkách, které se nekontrahují).
+EF_SIDEWALK = 1
+EF_CROSSING = 64
+EF_FOOTWAY = 128
+ROAD_CLASS = {"motorway": 1, "motorway_link": 1, "trunk": 1, "trunk_link": 1,
+              "primary": 2, "primary_link": 2, "secondary": 3, "secondary_link": 3,
+              "tertiary": 4, "tertiary_link": 4,
+              "unclassified": 5, "residential": 5, "living_street": 5, "road": 5}
+CLASS_BITS = np.array([0] + [sum(1 << k for k in range(c, 6)) for c in range(1, 7)], np.uint8)
+
+
+def class_bit(level: int) -> int:
+    """Bit eflag: hrana je aspoň tak důležitá jako úroveň `level` (1..5)."""
+    return 1 << level
 
 
 def haversine_m(lon1, lat1, lon2, lat2):
@@ -52,6 +74,7 @@ def read_osm(pbf, bbox, modes):
     speeds = {m: (array("f"), array("f")) for m in modes}
     no_snap = array("b")  # cesta, na kterou se nelze připojit z boku (dálnice)
     wflag = array("b")    # grade.WAY_FLAT (most/tunel), grade.WAY_STEPS (schody)
+    wclass = array("b")   # ROAD_CLASS (1..6)
     signals = array("q")
 
     if bbox:
@@ -89,7 +112,10 @@ def read_osm(pbf, bbox, modes):
         no_snap.append(1 if tags.get("highway") in C.CAR_NO_SNAP else 0)
         wflag.append((WAY_FLAT if tags.get("bridge", "no") != "no" or tags.get("tunnel", "no") != "no" else 0)
                      | (WAY_STEPS if tags.get("highway") == "steps" else 0)
-                     | (WAY_SIDEWALK if tags.get("footway") == "sidewalk" else 0))
+                     | (WAY_SIDEWALK if tags.get("footway") == "sidewalk" else 0)
+                     | (WAY_CROSSING if tags.get("footway") == "crossing" else 0)
+                     | (WAY_FOOTWAY if tags.get("highway") == "footway" and "footway" not in tags else 0))
+        wclass.append(ROAD_CLASS.get(tags.get("highway"), 6))
         n_ways += 1
         if n_ways % 500_000 == 0:
             print(f"  {n_ways:,} cest, {len(node_ids):,} uzlů, {time.time() - t0:.0f} s", flush=True)
@@ -99,7 +125,8 @@ def read_osm(pbf, bbox, modes):
             np.frombuffer(ys, np.int32), np.frombuffer(way_ptr, np.int64),
             {m: (np.frombuffer(f, np.float32), np.frombuffer(b, np.float32))
              for m, (f, b) in speeds.items()},
-            np.frombuffer(no_snap, np.int8), np.frombuffer(signals, np.int64), np.frombuffer(wflag, np.int8))
+            np.frombuffer(no_snap, np.int8), np.frombuffer(signals, np.int64), np.frombuffer(wflag, np.int8),
+            np.frombuffer(wclass, np.int8))
 
 
 def morton_order(x, y):
@@ -128,7 +155,7 @@ def _seg_lengths(u, v, x7, y7, chunk=2_000_000):
     return out
 
 
-def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=None, wflag=None):
+def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=None, wflag=None, wclass=None):
     """inv: index unikátního uzlu pro každý odkaz cesty; x7/y7: souřadnice uzlů v 1e-7°."""
     n = len(x7)
     way_of = np.repeat(np.arange(len(way_ptr) - 1, dtype=np.int32), np.diff(way_ptr))
@@ -165,6 +192,14 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
         snap[u] = True
         snap[v] = True
     sw_seg = ((wflag[w_of] & WAY_SIDEWALK) != 0) if wflag is not None else np.zeros(len(w_of), bool)
+    sw_seg = sw_seg.astype(np.uint8) * np.uint8(EF_SIDEWALK)
+    if wflag is not None:
+        wf = wflag[w_of]
+        sw_seg |= np.where((wf & WAY_CROSSING) != 0, np.uint8(EF_CROSSING), np.uint8(0))
+        sw_seg |= np.where((wf & WAY_FOOTWAY) != 0, np.uint8(EF_FOOTWAY), np.uint8(0))
+        del wf
+    if wclass is not None:
+        sw_seg |= CLASS_BITS[wclass[w_of]]
     del w_of
     del seg
     fm, bm = f > 0, b > 0
@@ -272,7 +307,7 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
     out = C.GRAPH_DIR / region
     out.mkdir(parents=True, exist_ok=True)
     print(f"Region {region}: {reg['label']}, módy {modes}", flush=True)
-    ids, xs, ys, way_ptr, speeds, no_snap, signals, wflag = read_osm(pbf, reg["bbox"], modes)
+    ids, xs, ys, way_ptr, speeds, no_snap, signals, wflag, wclass = read_osm(pbf, reg["bbox"], modes)
     uniq, first_idx, inv = np.unique(ids, return_index=True, return_inverse=True)
     del ids
     inv = inv.astype(np.int32)
@@ -295,7 +330,7 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
             print("  VAROVÁNÍ: chybí výškopis (python -m izochrony.dem) – chůze a kolo bez sklonu", flush=True)
     for mode in modes:
         t0 = time.time()
-        g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig, h_ref, wflag)
+        g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig, h_ref, wflag, wclass)
         tmp = out / f"{mode}.npz.part"   # zápis přes dočasný soubor: přerušený build nenechá rozbitý graf
         with open(tmp, "wb") as fh:
             np.savez(fh, **g)
