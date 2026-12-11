@@ -5,8 +5,8 @@ Výpočet běží v prohlížeči (web/worker.js); tady se jen připraví data:
   site/index.html, site/worker.js        – aplikace (kopie z web/)
   site/data/meta.json                    – módy, parametry, dny s jízdními řády
   site/data/<mode>/index.json            – dlaždice: [start, počet, x0, y0, x1, y1]
-  site/data/<mode>/t<i>.bin.gz           – uzly a hrany jedné dlaždice (formát IT01)
-  site/data/transit/stops.bin.gz         – napojení zastávek a pěší přestupy (TR02)
+  site/data/<mode>/t<i>.bin.gz           – uzly a hrany jedné dlaždice (formát IT02)
+  site/data/transit/stops.bin.gz         – napojení zastávek, pěší přestupy, kolo/auto k zastávce (TR03)
   site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03)
 
 Dlaždice = listy kvadrantového stromu nad globálním Z-pořadím uzlů: uzly jedné
@@ -29,8 +29,9 @@ import numpy as np
 
 from . import config as C
 from .graph import Graph, to_merc
+from .declutter import hidden_edges
 from .gtfs import TRANSFER_SLACK_S, Timetable, default_feed, load_feed
-from .transit import TransitLinks
+from .transit import TransitLinks, access_links
 
 MAX_TILE_NODES = 16_000
 # pevný rozsah pro Z-pořadí (EPSG:3857, s rezervou kolem ČR) – stejný pro všechny módy
@@ -110,6 +111,7 @@ def export_graph(region: str, mode: str, out: Path):
     w = g.weights
     o = np.lexsort((dst, src))
     src, dst, w = src[o], dst[o], w[o]
+    ef = g.eflag[o] if g.eflag is not None else None
     del o
     indptr = np.zeros(g.n + 1, np.int64)
     np.add.at(indptr, src + 1, 1)
@@ -118,6 +120,13 @@ def export_graph(region: str, mode: str, out: Path):
     y = np.round(g.y[order].astype(np.float64)).astype(np.int32)
     snap = g.snap[order]
     w_ds = np.clip(np.round(w * 10), 1, 65535).astype(np.uint16)
+    # souběžné čáry (chodník podél silnice ap.) jen skrýt v mapě; auto: dvojice jednosměrek
+    # u frontu dosahu nesedí, proto jen chůze a kolo
+    hide = None
+    if mode in ("walk", "bike") and ef is not None:
+        hide = hidden_edges(indptr, dst, x.astype(np.float64), y.astype(np.float64),
+                            1 / np.cos(np.radians(49.8)), ef)
+        print(f"  [{mode}] skryté souběžné čáry: {hide.mean():.1%} hran", flush=True)
     if (w * 10 > 65535).any():
         raise RuntimeError(f"{mode}: hrana delší než 6553 s")
     if deg.max() > 255:
@@ -134,8 +143,8 @@ def export_graph(region: str, mode: str, out: Path):
         tdst = dst[e0:e1]
         tsrc = src[e0:e1]
         ext = np.flatnonzero((tdst < lo) | (tdst >= hi)).astype(np.uint32)
-        flags = 0 if snap[lo:hi].all() else 1
-        parts = [b"IT01" + struct.pack("<IIII", hi - lo, e1 - e0, len(ext), flags),
+        flags = (0 if snap[lo:hi].all() else 1) | (2 if hide is not None else 0)
+        parts = [b"IT02" + struct.pack("<IIII", hi - lo, e1 - e0, len(ext), flags),
                  x[lo:hi].tobytes(), y[lo:hi].tobytes(),
                  np.diff(indptr[lo:hi + 1]).astype(np.uint8).tobytes(),
                  (tdst - tsrc).astype(np.int32).tobytes(),
@@ -143,6 +152,8 @@ def export_graph(region: str, mode: str, out: Path):
                  ext.tobytes(), x[tdst[ext]].tobytes(), y[tdst[ext]].tobytes()]
         if flags & 1:
             parts.append(snap[lo:hi].astype(np.uint8).tobytes())
+        if flags & 2:
+            parts.append(np.packbits(hide[e0:e1], bitorder="little").tobytes())
         total += _gz(d / f"t{i}.bin.gz", parts)
         index.append([int(lo), int(hi - lo), int(x[lo:hi].min()), int(y[lo:hi].min()),
                       int(x[lo:hi].max()), int(y[lo:hi].max())])
@@ -154,7 +165,7 @@ def export_graph(region: str, mode: str, out: Path):
                   "vmax": round(v_bound, 4)}
 
 
-def export_transit(region: str, walk_rank: np.ndarray, out: Path):
+def export_transit(region: str, ranks: dict, out: Path):
     t0 = time.time()
     feed = load_feed()
     links = TransitLinks(Graph.load(region, "walk"), feed, C.GRAPH_DIR / region / "transit_links.npz")
@@ -162,16 +173,27 @@ def export_transit(region: str, walk_rank: np.ndarray, out: Path):
     if d.exists():
         shutil.rmtree(d)
     d.mkdir(parents=True)
-    node = np.where(links.stop_node >= 0, walk_rank[np.maximum(links.stop_node, 0)], -1).astype(np.int32)
+    def ranked(mode, nodes):
+        return np.where(nodes >= 0, ranks[mode][np.maximum(nodes, 0)], -1).astype(np.int32)
+
+    node = ranked("walk", links.stop_node)
     off = np.clip(np.round(links.stop_off * 10), 0, 65535).astype(np.uint16)
+    # kolo/auto k zastávce (kombinovaná docházka); chybí-li graf, nikam se nenapojí
+    acc_parts = []
+    for m in ("bike", "car"):
+        if m in ranks:
+            an, ao = access_links(Graph.load(region, m), feed, m)
+            acc_parts += [ranked(m, an).tobytes(), np.clip(np.round(ao * 10), 0, 65535).astype(np.uint16).tobytes()]
+        else:
+            acc_parts += [np.full(feed.n_stops, -1, np.int32).tobytes(), np.zeros(feed.n_stops, np.uint16).tobytes()]
     slack = np.maximum(feed.stop_min_transfer, TRANSFER_SLACK_S).astype(np.uint16)
     sx, sy = to_merc(feed.stop_lon, feed.stop_lat)
     total = _gz(d / "stops.bin.gz", [
-        b"TR02" + struct.pack("<II", feed.n_stops, len(links.fp_to)),
+        b"TR03" + struct.pack("<II", feed.n_stops, len(links.fp_to)),
         node.tobytes(), off.tobytes(), slack.tobytes(),
         np.round(np.asarray(sx)).astype(np.int32).tobytes(), np.round(np.asarray(sy)).astype(np.int32).tobytes(),
         links.fp_ptr.astype(np.uint32).tobytes(), links.fp_to.astype(np.uint32).tobytes(),
-        np.clip(links.fp_time, 0, 65535).astype(np.uint16).tobytes()])
+        np.clip(links.fp_time, 0, 65535).astype(np.uint16).tobytes(), *acc_parts])
     lo, hi = feed.valid_range()
     dates = []
     day = lo
@@ -202,12 +224,21 @@ def export_transit(region: str, walk_rank: np.ndarray, out: Path):
     print(f"  [transit] {feed.n_stops:,} zastávek, {len(dates)} dní, {total / 1e6:.1f} MB gz "
           f"({time.time() - t0:.0f} s)", flush=True)
     return {"from": lo.isoformat(), "to": hi.isoformat(), "dates": dates, "stops": int(feed.n_stops),
-            "area": "celá ČR (CIS JŘ + PID)" if feed.name == "cz" else "PID (Praha a Středočeský kraj)",
+            "area": "celá ČR (CIS JŘ, PID, IDS JMK)" if feed.name == "cz" else "PID (Praha a Středočeský kraj)",
             "feed": feed.name, "mb": round(total / 1e6, 1)}
 
 
+def graph_rank(region: str, mode: str) -> np.ndarray:
+    """Pořadí uzlů v exportu (globální Z-pořadí) – stejné jako v export_graph."""
+    g = Graph.load(region, mode)
+    order = np.argsort(morton_codes(g.x, g.y), kind="stable")
+    rank = np.empty(g.n, np.int64)
+    rank[order] = np.arange(g.n)
+    return rank
+
+
 def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("walk", "bike", "car"),
-           transit: bool = True, app_only: bool = False):
+           transit: bool = True, app_only: bool = False, transit_only: bool = False):
     out = Path(out)
     data = out / "data"
     data.mkdir(parents=True, exist_ok=True)
@@ -216,6 +247,13 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
     (out / ".nojekyll").write_text("")
     if app_only:
         return
+    if transit_only:   # dlaždice grafů beze změny (stejné grafy) – jen jízdní řády a napojení zastávek
+        meta = json.loads((data / "meta.json").read_text(encoding="utf-8"))
+        meta["built"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        meta["transit"] = export_transit(region, {m: graph_rank(region, m) for m in meta["modes"]}, data)
+        (data / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"Hotovo (jen MHD): {out}", flush=True)
+        return
     meta = {"version": 1, "built": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             "region": region, "center": C.REGIONS[region]["center"], "modes": {},
             "params": {"walk_kmh": C.WALK_KMH, "offnet_detour": C.OFFNET_DETOUR, "snap_max_m": 600,
@@ -223,14 +261,11 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
     osm = C.OSM_PBF
     if osm.exists():
         meta["osm_file_date"] = dt.datetime.fromtimestamp(osm.stat().st_mtime, dt.timezone.utc).date().isoformat()
-    walk_rank = None
+    ranks = {}
     for mode in modes:
-        rank, info = export_graph(region, mode, data)
-        meta["modes"][mode] = info
-        if mode == "walk":
-            walk_rank = rank
-    if transit and walk_rank is not None and (C.GTFS_DIR / default_feed() / "feed.npz").exists():
-        meta["transit"] = export_transit(region, walk_rank, data)
+        ranks[mode], meta["modes"][mode] = export_graph(region, mode, data)
+    if transit and "walk" in ranks and (C.GTFS_DIR / default_feed() / "feed.npz").exists():
+        meta["transit"] = export_transit(region, ranks, data)
     (data / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"Hotovo: {out} ({size / 1e6:.0f} MB)", flush=True)

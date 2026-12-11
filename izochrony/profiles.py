@@ -166,5 +166,5 @@ TAG_KEYS = (
     "highway", "access", "foot", "bicycle", "vehicle", "motor_vehicle", "motorcar",
     "oneway", "oneway:bicycle", "oneway:foot", "junction", "maxspeed",
     "maxspeed:forward", "maxspeed:backward", "service", "area", "surface",
-    "cycleway", "sidewalk", "bridge", "tunnel",
+    "cycleway", "sidewalk", "bridge", "tunnel", "footway",
 )

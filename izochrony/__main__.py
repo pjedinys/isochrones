@@ -54,8 +54,9 @@ def _fetch(url: str, path, attempts: int = 4) -> None:
 def download(force: bool = False, what: str = "all"):
     C.RAW.mkdir(parents=True, exist_ok=True)
     _prefer_ipv4()
-    files = {"gtfs": ([C.PID_GTFS_URL], C.PID_GTFS_ZIP), "osm": (C.OSM_URLS, C.OSM_PBF)}
-    for key, (urls, path) in files.items():
+    files = [("gtfs", [C.PID_GTFS_URL], C.PID_GTFS_ZIP), ("gtfs", [C.IDSJMK_GTFS_URL], C.IDSJMK_GTFS_ZIP),
+             ("osm", C.OSM_URLS, C.OSM_PBF)]
+    for key, urls, path in files:
         if what not in ("all", key):
             continue
         if path.exists() and not force:
@@ -109,6 +110,7 @@ def main(argv=None):
     e.add_argument("--region", default=C.DEFAULT_REGION, choices=list(C.REGIONS))
     e.add_argument("--out", default=str(C.ROOT / "site"))
     e.add_argument("--app-only", action="store_true", help="jen zkopírovat index.html a worker.js")
+    e.add_argument("--transit-only", action="store_true", help="jen jízdní řády (grafy beze změny)")
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
     s.add_argument("--root", default=str(C.ROOT / "site"))
@@ -119,14 +121,21 @@ def main(argv=None):
     elif a.cmd == "gtfs":
         import shutil as _sh
 
-        from .gtfs import MERGED_FEED, cis_without_pid, merge, pid_without_rail, prepare
+        from .gtfs import INTEGRATED_SYSTEMS, MERGED_FEED, cis_without, merge, prepare, without_rail
         prepare()
         merged = C.GTFS_DIR / MERGED_FEED
         if C.CISJR_GTFS_ZIP.exists():
-            prepare(C.PID_GTFS_ZIP, feed="pid_bez_vlaku", route_filter=pid_without_rail)
-            prepare(C.CISJR_GTFS_ZIP, feed="cisjr", route_filter=cis_without_pid)
+            # regionální feedy bez vlaků; jejich linky se z CIS JŘ vynechají (bez duplicit)
+            regional = {"pid": C.PID_GTFS_ZIP, "idsjmk": C.IDSJMK_GTFS_ZIP}
+            parts, systems = [], []
+            for name, zp in regional.items():
+                if zp.exists():
+                    prepare(zp, feed=f"{name}_bez_vlaku", route_filter=without_rail)
+                    parts.append(f"{name}_bez_vlaku")
+                    systems += [k for k, v in INTEGRATED_SYSTEMS.items() if v == name]
+            prepare(C.CISJR_GTFS_ZIP, feed="cisjr", route_filter=cis_without(systems))
             try:
-                merge(["pid_bez_vlaku", "cisjr"])
+                merge(parts + ["cisjr"])
             except RuntimeError as e:   # např. příliš starý převod bez společných dní s PID
                 print(f"VAROVÁNÍ: {e} – MHD jen PID", flush=True)
                 if merged.exists():
@@ -146,7 +155,7 @@ def main(argv=None):
         from pathlib import Path
 
         from .export import export
-        export(a.region, Path(a.out), app_only=a.app_only)
+        export(a.region, Path(a.out), app_only=a.app_only, transit_only=a.transit_only)
     elif a.cmd == "serve":
         serve(a.port, a.root)
 

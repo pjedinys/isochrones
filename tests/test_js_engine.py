@@ -26,16 +26,22 @@ pytestmark = pytest.mark.skipif(
     reason="chybí export site/, grafy cz nebo Node")
 
 
-def _python(mode, lat, lon, minutes, dep=None):
-    job = iso.compute("cz", mode, lat, lon, minutes, dep, samples=5, window_min=10)
-    probes = []
-    for la, lo in PROBES:
-        nodes, d = job.g.nearest(lo, la, k=6, max_dist=300)
-        nodes, d = nodes[0], d[0]
-        ok = nodes >= 0
-        v = float(np.min(job.dist[nodes[ok]] + d[ok] * C.OFFNET_DETOUR / (C.WALK_KMH / 3.6))) / 60 if ok.any() else math.inf
-        probes.append(v)
-    return int(np.sum(job.dist[job.visited] <= job.budget)), probes
+def _probe(g, dist, la, lo):
+    nodes, d = g.nearest(lo, la, k=6, max_dist=300)
+    nodes, d = nodes[0], d[0]
+    ok = nodes >= 0
+    return float(np.min(dist[nodes[ok]] + d[ok] * C.OFFNET_DETOUR / (C.WALK_KMH / 3.6))) / 60 if ok.any() else math.inf
+
+
+def _python(mode, lat, lon, minutes, dep=None, access="walk"):
+    job = iso.compute("cz", mode, lat, lon, minutes, dep, window_min=10, access=access)
+    probes = [_probe(job.g, job.dist, la, lo) for la, lo in PROBES]
+    reached = int(np.sum(job.dist[job.visited] <= job.budget))
+    if "direct" in job.meta:   # kolo/auto k zastávce: v mapě je i přímý dosah tím vozidlem
+        g2, d2, v2 = job.meta["direct"]
+        probes = [min(a, _probe(g2, d2, la, lo)) for a, (la, lo) in zip(probes, PROBES)]
+        reached += int(np.sum(d2[v2] <= job.budget))
+    return reached, probes
 
 
 def test_browser_engine_matches_python():
@@ -47,14 +53,18 @@ def test_browser_engine_matches_python():
     if "transit" in meta:
         day = dt.date.fromisoformat(meta["transit"]["dates"][min(3, len(meta["transit"]["dates"]) - 1)])
         dep = dt.datetime.combine(day, dt.time(8, 0))
-        cases.append(("transit", 50.08755, 14.42115, 60))
-        queries.append({"lat": 50.08755, "lon": 14.42115, "mode": "transit", "minutes": 60, "probes": PROBES,
-                        "date": day.isoformat(), "depS": 8 * 3600, "windowS": 600, "samples": 5, "percentile": 50})
+        for access, la, lo, mi in (("walk", 50.08755, 14.42115, 60), ("bike", 50.08755, 14.42115, 45),
+                                   ("car", 50.0313, 14.2600, 45)):
+            cases.append(("transit", la, lo, mi, access))
+            queries.append({"lat": la, "lon": lo, "mode": "transit", "minutes": mi, "probes": PROBES,
+                            "date": day.isoformat(), "depS": 8 * 3600, "windowS": 600, "percentile": 50,
+                            "access": access})
     res = subprocess.run(["node", str(C.ROOT / "tests" / "js_engine.mjs"), str(SITE), json.dumps(queries)],
                          capture_output=True, text=True, check=True, timeout=600)
     js = json.loads(res.stdout)
-    for (mode, lat, lon, minutes), r in zip(cases, js):
-        reached, probes = _python(mode, lat, lon, minutes, dep if mode == "transit" else None)
+    for (mode, lat, lon, minutes, *acc), r in zip(cases, js):
+        reached, probes = _python(mode, lat, lon, minutes, dep if mode == "transit" else None,
+                                  acc[0] if acc else "walk")
         assert abs(r["reached"] - reached) <= max(5, reached * 0.001), (mode, r["reached"], reached)
         for a, b in zip(r["probes"], probes):
             a = math.inf if a is None else a

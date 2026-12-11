@@ -23,7 +23,7 @@ from . import config as C
 from .graph import Graph, merc_scale
 from .gtfs import default_feed, load_feed, timetable
 from .polygons import isochrone_polygons
-from .transit import TransitLinks, transit_times
+from .transit import TransitLinks, access_links, transit_times
 
 MODES = ("walk", "bike", "car", "transit")
 MAX_MINUTES = {"walk": 120, "bike": 120, "car": 180, "transit": 120}
@@ -45,6 +45,11 @@ def graph(region: str, mode: str) -> Graph:
 @lru_cache(maxsize=2)
 def links(region: str) -> TransitLinks:
     return TransitLinks(graph(region, "walk"), load_feed(), C.GRAPH_DIR / region / "transit_links.npz")
+
+
+@lru_cache(maxsize=2)
+def _access_links(region: str, mode: str):
+    return access_links(graph(region, mode), load_feed(), mode)
 
 
 def _graph_ready(path) -> bool:
@@ -88,8 +93,8 @@ _JOBS_MAX = 6
 
 
 def compute(region: str, mode: str, lat: float, lon: float, minutes: float,
-            departure: dt.datetime | None = None, samples: int = 5, window_min: float = 10,
-            percentile: float = 50, max_rounds: int = 5) -> Job:
+            departure: dt.datetime | None = None, window_min: float = 10,
+            percentile: float = 50, max_rounds: int = 5, access: str = "walk") -> Job:
     if mode not in MODES:
         raise ValueError(f"Neznámý mód {mode}")
     minutes = float(minutes)
@@ -98,7 +103,7 @@ def compute(region: str, mode: str, lat: float, lon: float, minutes: float,
     budget = int(round(minutes * 60))
     dep_key = departure.isoformat(timespec="minutes") if (mode == "transit" and departure) else None
     key = (region, mode, round(lat, 6), round(lon, 6), budget, dep_key,
-           samples, window_min, percentile, max_rounds) if mode == "transit" else \
+           window_min, percentile, max_rounds, access) if mode == "transit" else \
           (region, mode, round(lat, 6), round(lon, 6), budget)
     with _lock:
         if key in _jobs:
@@ -119,9 +124,17 @@ def compute(region: str, mode: str, lat: float, lon: float, minutes: float,
             raise ValueError(f"Jízdní řády PID platí {lo:%d.%m.%Y}–{hi:%d.%m.%Y}.")
         tt = timetable(departure.date())
         dep_s = departure.hour * 3600 + departure.minute * 60
+        extra = None
+        if access != "walk":   # kolo/auto k zastávce; přímý dosah kolem/autem je v meta["direct"]
+            g2 = graph(region, access)
+            n2, t2, _ = g2.origin_sources(lon, lat)
+            dist2, vis2 = g2.run(n2, t2, budget)
+            an, ao = _access_links(region, access)
+            extra = np.where(an >= 0, dist2[np.maximum(an, 0)] + ao, np.inf)
+            meta["direct"] = (g2, dist2.astype(np.float32), vis2)
         dist, visited, stop_t, tmeta = transit_times(
-            g, links(region), tt, src_nodes, src_times, dep_s, budget, samples=max(1, samples),
-            window_s=int(window_min * 60), percentile=percentile, max_rounds=max_rounds)
+            g, links(region), tt, src_nodes, src_times, dep_s, budget,
+            window_s=int(window_min * 60), percentile=percentile, max_rounds=max_rounds, extra_access=extra)
         meta["departures"] = [f"{d // 3600 % 24:02d}:{d % 3600 // 60:02d}" for d in tmeta["departures"]]
         meta["access_stops"] = tmeta["access_stops"]
         meta["stops_reached"] = int(np.sum(stop_t <= budget))

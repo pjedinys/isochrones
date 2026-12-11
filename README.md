@@ -10,11 +10,11 @@ slouží jako referenční implementace, se kterou se výpočet v prohlížeči 
 | pěšky | OSM + DMR 5G | 4,8 km/h po rovině, sklon podle Toblerovy funkce (−5 % nejrychleji, +10 % ≈ 3,4 km/h), schody 2,6 km/h, respektuje `access`/`foot` |
 | kolo  | OSM + DMR 5G | 12–18 km/h po rovině podle typu cesty a povrchu; do kopce výkonový model (≥ 120 W: +5 % ≈ 8 km/h, +10 % ≈ 4,6 km/h, strměji tlačit 4 km/h), z kopce nejvýš 28 km/h (cesty 18); na chodníku bez povolení se kolo vede, schody se nese; jednosměrky s výjimkou pro cyklisty |
 | auto  | OSM | `maxspeed` (nebo výchozí pro třídu silnice) × koeficient provozu (0,60 do 50 km/h, 0,75 do 90, 0,88 nad), +12 s na semafor, jednosměrky; na dálnici se nelze připojit z boku |
-| MHD   | CIS JŘ (celá ČR) + GTFS PID + OSM | RAPTOR (max. 4 přestupy), docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
+| MHD   | CIS JŘ (celá ČR) + GTFS PID + IDS JMK + OSM | range RAPTOR, každý odjezd v okně (max. 4 přestupy), docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
 
-U MHD se výpočet spustí pro několik odjezdů v okně (výchozí 5 odjezdů během 10 minut) a
-v každém místě se vezme zvolený percentil (medián). Izochrona tak nezávisí na tom, jestli
-zrovna jede spoj.
+U MHD se počítá každý odjezd v okně (výchozí 10 minut = 10 odjezdů po minutě; delší okno
+po 2–4 min, nejvýš 30 odjezdů) a v každém místě se vezme zvolený percentil (medián).
+Izochrona tak nezávisí na tom, jestli zrovna jede spoj.
 
 ## Instalace a spuštění
 
@@ -37,7 +37,21 @@ jinak by se nevešla do paměti). Po úpravě jen `web/` stačí `export --app-o
 
 Mapa kreslí **dosažené úseky ulic obarvené podle času** (u MHD ulice, kam se dojde od
 zastávek). Změna časových hranic jen přebarví mapu; výpočet se opakuje, až když je nejdelší
-čas větší než spočítaný.
+čas větší než spočítaný. Barvy po pásmech, nebo plynule (jeden horní čas, barva podle
+přesného času). Chodník zakreslený vedle silnice (`footway=sidewalk`) se v mapě skryje, když
+vedle něj vede pochozí vozovka – výpočet ho dál používá.
+
+**MHD s kolem nebo autem**: v panelu MHD „Na zastávku: pěšky / kolem / autem (P+R)“. Kolem
+k libovolné zastávce (+1 min zamknout), autem ke stanicím metra a vlaku (+3 min zaparkovat), dál
+MHD a pěšky; mapa ukazuje i dosah kolem/autem rovnou.
+
+**Víc výpočtů najednou** („+ porovnat s jiným místem nebo způsobem“): každý výpočet (A, B, …)
+má vlastní způsob dopravy a výchozí bod, časy a jízdní řád jsou společné. Ukázat místa
+dosažitelná **aspoň jedním** (nebo – nejrychlejší čas, např. „30 min autem nebo vlakem“, víc
+poboček) nebo **všemi zároveň** (nejpomalejší čas, např. „do 30 min z obou prací“). Na stejné
+síti se časy spojují přesně po uzlech; mezi různými sítěmi (auto × pěšky) přes blízké uzly
+(40 m, u auta 150 m) a chůzi k nim. Stejný úsek ze dvou výpočtů se kreslí jednou; délka ulic
+v legendě se u různých sítí neukazuje (tutéž ulici mají obě).
 
 ## GitHub Pages
 
@@ -67,8 +81,8 @@ vzdálenosti `čas × vmax` (u MHD i kolem dosažených zastávek) a drží je v
 |---|---|
 | `meta.json` | módy, parametry, dny s jízdními řády |
 | `<mód>/index.json` | dlaždice `[první uzel, počet, x0, y0, x1, y1]`, `vmax` (m/s) |
-| `<mód>/t<i>.bin.gz?v=<verze>` | `IT01`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici |
-| `transit/stops.bin.gz` | `TR02`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy |
+| `<mód>/t<i>.bin.gz?v=<verze>` | `IT02`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici, bit „nekreslit“ pro souběžné čáry |
+| `transit/stops.bin.gz` | `TR03`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy, napojení na síť kola a auta (B+R, P+R) |
 | `transit/tt-YYYYMMDD.bin.gz` | `TT03`: jízdní řád dne pro RAPTOR (vzory, spoje, časy od začátku spoje) |
 
 Formáty zapisuje `izochrony/export.py` a čte `web/worker.js`.
@@ -80,9 +94,19 @@ Formáty zapisuje `izochrony/export.py` a čte `web/worker.js`.
    Řetězce uzlů stupně 2 se zkontrahují (zvlášť čas tam a zpět – přesné, ověřeno proti
    plnému grafu), nejdelší řetězec 100 m (auto 250 m).
 2. **Routing v prohlížeči** (`web/worker.js`): omezený multi-source Dijkstra nad dlaždicemi.
-3. **MHD**: jízdní řád dne (včetně nočních spojů předchozího dne po půlnoci, vzory bez
-   předjíždění) připraví `gtfs.py`; v prohlížeči RAPTOR a pěší odchod od zastávek, vzorky
-   odjezdů paralelně v pomocných workerech.
+3. **MHD**: jízdní řád dne (včetně nočních spojů předchozího dne po půlnoci; vzor = stejné
+   zastávky i pravidla nástupu/výstupu, bez předjíždění) připraví `gtfs.py`. V prohlížeči
+   **range RAPTOR** (Delling a kol. 2012): všechny odjezdy okna jedním během od posledního
+   k prvnímu – štítky z pozdějšího odjezdu platí i pro dřívější (stačí počkat), takže se
+   přepočítá jen to, co se zlepší. Mezi jízdami je nejvýš jeden pěší přestup, a to od
+   příjezdu vozidlem (zastávka má proto zvlášť štítek „vozidlem“). Pěší **odchod od zastávek
+   pro všechny odjezdy jedním průchodem**: štítek uzlu je vektor časů po odjezdech, chůze
+   na čase nezávisí, takže každá složka je obyčejná nejkratší cesta – uzel se rozvine znovu,
+   jen když se některá složka zlepší (v průměru 1,4–1,8× na uzel místo K Dijkstrů).
+   Předpočítané tabulky „zastávka → okolní ulice“ by k tomu nebyly potřeba a pro celou ČR by
+   měly stovky MB.
+   `tests/test_rraptor.py` ověřuje, že range RAPTOR dá pro každý odjezd totéž co samostatný
+   RAPTOR (náhodné jízdní řády s omezením nástupu/výstupu, předjížděním a přestupy).
 4. **Kreslení** (`web/index.html`): vlastní canvas vrstva, úseky dávkově po barvách,
    částečně dosažené úseky uříznuté přesně na limitu.
 
@@ -101,7 +125,10 @@ Výpočet s daty už v paměti (Staroměstské nám.) a objem dat při prvním d
 | auto 30 min | ~20 ms | 1,5 MB |
 | auto 60 min, Brno | ~40 ms | 2,5 MB |
 | auto 2 h (celá ČR) | ~180 ms | 8,1 MB |
-| MHD 60 min, 5 odjezdů | ~200 ms | 1,8–4,7 MB |
+| MHD 60 min, 10 odjezdů (každá minuta okna) | ~270 ms | 1,8–4,7 MB |
+| MHD 60 min, 30 odjezdů (okno 30 min) | ~560 ms | |
+| MHD + kolo / auto (P+R) 60 min | ~480 / ~360 ms | +2–8 MB |
+| spojení dvou výpočtů (auto 60 min × MHD 60 min, 400 tis. uzlů) | ~250 ms (nebo) / ~165 ms (zároveň) | |
 
 Co k tomu přispívá:
 
@@ -111,7 +138,11 @@ Co k tomu přispívá:
   dokud mez nic nepřidá. Okolí se mezitím vykreslí jako průběžný výsledek.
 - **Trvalá mezipaměť** (`sw.js`): datové soubory mají v URL verzi sestavení, service worker je
   vrací bez sítě; při nové verzi staré smaže.
-- **Předčtení**: výběr MHD na pozadí načte jízdní řád dne a nastartuje pomocné workery.
+- **Předčtení**: výběr MHD na pozadí načte jízdní řád dne, zastávky a index pěší sítě.
+- **MHD**: range RAPTOR a pěší odchod pro všechny odjezdy jedním průchodem (viz výše) –
+  10 odjezdů stojí ~1,3× co jeden.
+- **Výpočty jeden po druhém** ve workeru (sdílejí pole časů po sítích); novější dotaz téže
+  vrstvy starší přeskočí.
 - **Živé tažení**: posun značky přepočítává průběžně (vždy jen nejnovější poloha).
 
 ## Kontrolní časy (Staroměstské nám., pondělí 8:00)
@@ -136,6 +167,6 @@ Co k tomu přispívá:
 - Počet obyvatel v dosahu: napojit síť obyvatel (GEOSTAT 2021, 1 km).
 - Export ploch (GeoJSON) je jen v Python části (`izochrony/polygons.py`), ne na stránce.
 
-Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID (otevřená data) a
+Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID a KORDIS JMK (otevřená data) a
 Ministerstvo dopravy – CIS JŘ (ftp.cisjr.cz), výškopis © ČÚZK (DMR 5G),
 podkladové mapy © OpenStreetMap, © ČÚZK.

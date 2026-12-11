@@ -23,6 +23,9 @@ OSM_URL = OSM_URLS[0]
 OSM_PBF = RAW / "czech-republic-latest.osm.pbf"
 PID_GTFS_URL = "https://data.pid.cz/PID_GTFS.zip"
 PID_GTFS_ZIP = RAW / "PID_GTFS.zip"
+# IDS JMK (Brno a Jihomoravský kraj) – oficiální GTFS KORDIS JMK; městskou dopravu Brna CIS JŘ nemá
+IDSJMK_GTFS_URL = "https://kordis-jmk.cz/gtfs/gtfs.zip"
+IDSJMK_GTFS_ZIP = RAW / "IDSJMK_GTFS.zip"
 # celostátní jízdní řády (CIS JŘ -> GTFS, izochrony/cisjr.py); když existují, sloučí se s PID
 CISJR_GTFS_ZIP = RAW / "CISJR_GTFS.zip"
 

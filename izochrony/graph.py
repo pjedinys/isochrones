@@ -120,6 +120,7 @@ class Graph:
     indices: np.ndarray
     weights: np.ndarray
     gi: tuple
+    eflag: np.ndarray | None = None   # 1 = chodník podél silnice (jen pro zobrazení)
 
     @classmethod
     def load(cls, region: str, mode: str) -> "Graph":
@@ -130,7 +131,8 @@ class Graph:
         gi = (float(z["gi_x0"]), float(z["gi_y0"]), float(z["gi_cell"]), int(z["gi_nx"]), int(z["gi_ny"]),
               z["gi_ptr"], z["gi_nodes"])
         return cls(mode=mode, x=z["x"], y=z["y"], snap=z["snap"], indptr=z["indptr"],
-                   indices=z["indices"], weights=z["weights"], gi=gi)
+                   indices=z["indices"], weights=z["weights"], gi=gi,
+                   eflag=z["eflag"] if "eflag" in z.files else None)
 
     @property
     def n(self) -> int:

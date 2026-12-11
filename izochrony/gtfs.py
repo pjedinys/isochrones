@@ -29,6 +29,16 @@ def _hms(s: pd.Series) -> np.ndarray:
     return (parts[0] * 3600 + parts[1] * 60 + parts[2]).to_numpy(np.int32)
 
 
+def base_route_type(t) -> np.ndarray:
+    """Rozšířené typy GTFS (100–1499) na základní: 800 trolejbus -> 11, 900 tram -> 0 ap."""
+    t = np.asarray(pd.to_numeric(t, errors="coerce"), float)
+    out = t.copy()
+    for lo, hi, base in ((100, 200, 2), (200, 300, 3), (400, 500, 1), (700, 800, 3), (800, 900, 11),
+                         (900, 1000, 0), (1000, 1100, 4), (1300, 1400, 6), (1400, 1500, 7)):
+        out[(t >= lo) & (t < hi)] = base
+    return out.astype(np.int16)
+
+
 def _u(a) -> np.ndarray:
     return np.asarray(pd.Series(a).fillna("").astype(str).to_numpy(), dtype=str)
 
@@ -53,7 +63,11 @@ def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid", route_filter=Non
     cal = rd("calendar.txt", dtype={"service_id": str})
     cdates = rd("calendar_dates.txt", dtype={"service_id": str})
     transfers = rd("transfers.txt", dtype={"from_stop_id": str, "to_stop_id": str})
-    feed_info = rd("feed_info.txt", dtype=str)
+    feed_info = rd("feed_info.txt", dtype=str) if "feed_info.txt" in z.namelist() else None
+    if feed_info is None:   # např. IDS JMK: platnost z kalendáře
+        dates = pd.concat([cal["start_date"], cal["end_date"], cdates["date"]]).astype(int)
+        feed_info = pd.DataFrame({"feed_start_date": [str(dates.min())], "feed_end_date": [str(dates.max())]})
+    routes["route_type"] = base_route_type(routes["route_type"])
     if route_filter is not None:
         keep = np.asarray(route_filter(routes), bool)
         routes = routes[keep].reset_index(drop=True)
@@ -106,7 +120,7 @@ def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid", route_filter=Non
         stop_lat=stops["stop_lat"].to_numpy(float), stop_lon=stops["stop_lon"].to_numpy(float),
         stop_parent=_u(stops.get("parent_station")), stop_min_transfer=min_tr,
         route_id=_u(routes["route_id"]), route_short=_u(routes["route_short_name"]),
-        route_type=routes["route_type"].to_numpy(np.int16), route_color=_u(routes["route_color"]),
+        route_type=routes["route_type"].to_numpy(np.int16), route_color=_u(routes.get("route_color")),
         trip_id=_u(trips["trip_id"]),
         trip_route=route_idx.reindex(trips["route_id"]).to_numpy(np.int32),
         trip_service=services.get_indexer(trips["service_id"]).astype(np.int32),
@@ -129,13 +143,29 @@ MERGED_FEED = "cz"
 PID_SYSTEM_ID = "30001"
 
 
-def cis_without_pid(routes):
-    ids = routes["cis_ids"].fillna("") if "cis_ids" in routes else pd.Series("", index=routes.index)
-    return ~ids.str.contains(rf"(?:^|[;,| ]){PID_SYSTEM_ID}(?:$|[;,| ])")
+# integrované systémy s vlastními (podrobnějšími) daty: kód systému v CIS JŘ -> feed
+INTEGRATED_SYSTEMS = {PID_SYSTEM_ID: "pid", "30621": "idsjmk"}
 
 
-def pid_without_rail(routes):
+def cis_without(system_ids):
+    """Filtr CIS JŘ: vynechat linky systémů, které bereme z jejich vlastních dat."""
+    pat = "|".join(system_ids)
+
+    def keep(routes):
+        ids = routes["cis_ids"].fillna("") if "cis_ids" in routes else pd.Series("", index=routes.index)
+        return ~ids.str.contains(rf"(?:^|[;,| ])(?:{pat})(?:$|[;,| ])")
+    return keep
+
+
+cis_without_pid = cis_without([PID_SYSTEM_ID])
+
+
+def without_rail(routes):
+    """Vlaky bereme z CIS JŘ (celostátně, i odřeknutí) – z regionálních feedů je vynechat."""
     return routes["route_type"].astype(int) != 2
+
+
+pid_without_rail = without_rail
 
 
 def merge(feeds: list[str], out_feed: str = MERGED_FEED) -> Path:
@@ -258,17 +288,20 @@ class Timetable:
             chosen.append(np.column_stack([tr, np.full(len(tr), off * DAY)]))
         chosen = np.concatenate(chosen)
 
-        groups: dict[bytes, list[int]] = {}
+        # vzor = posloupnost zastávek + kde se smí nastoupit/vystoupit: ve vzoru pak platí,
+        # že nejdřívější spoj, na který se dá nastoupit, je nejlepší pro každý výstup dál
+        groups: dict[tuple, list[int]] = {}
         ptr = feed.trip_ptr
         for i, (t, _) in enumerate(chosen):
-            key = feed.st_stop[ptr[t]:ptr[t + 1]].tobytes()
+            sl = slice(ptr[t], ptr[t + 1])
+            key = (feed.st_stop[sl].tobytes(), (feed.st_pick[sl] != 1).tobytes(), (feed.st_drop[sl] != 1).tobytes())
             groups.setdefault(key, []).append(i)
 
         pat_stops, pat_stop_ptr, pat_trip_ptr, pat_route = [], [0], [0], []
         trip_gtfs, trip_st_ptr = [], [0]
         arr_l, dep_l, board_l, alight_l = [], [], [], []
         for key, members in groups.items():
-            stops = np.frombuffer(key, np.int32)
+            stops = np.frombuffer(key[0], np.int32)
             n = len(stops)
             if n < 2:
                 continue

@@ -31,6 +31,7 @@ from .grade import apply as apply_grade
 from .profiles import PROFILES, TAG_KEYS
 
 MODES = ("walk", "bike", "car")
+WAY_SIDEWALK = 4   # footway=sidewalk: na mapě skrýt, když vedle vede pochozí silnice
 
 
 def haversine_m(lon1, lat1, lon2, lat2):
@@ -87,7 +88,8 @@ def read_osm(pbf, bbox, modes):
             speeds[m][1].append(sp[m][1])
         no_snap.append(1 if tags.get("highway") in C.CAR_NO_SNAP else 0)
         wflag.append((WAY_FLAT if tags.get("bridge", "no") != "no" or tags.get("tunnel", "no") != "no" else 0)
-                     | (WAY_STEPS if tags.get("highway") == "steps" else 0))
+                     | (WAY_STEPS if tags.get("highway") == "steps" else 0)
+                     | (WAY_SIDEWALK if tags.get("footway") == "sidewalk" else 0))
         n_ways += 1
         if n_ways % 500_000 == 0:
             print(f"  {n_ways:,} cest, {len(node_ids):,} uzlů, {time.time() - t0:.0f} s", flush=True)
@@ -162,10 +164,12 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
     else:
         snap[u] = True
         snap[v] = True
+    sw_seg = ((wflag[w_of] & WAY_SIDEWALK) != 0) if wflag is not None else np.zeros(len(w_of), bool)
     del w_of
-
     del seg
     fm, bm = f > 0, b > 0
+    sw = np.concatenate([sw_seg[fm], sw_seg[bm]]).astype(np.uint8)
+    del sw_seg
     src = np.concatenate([u[fm], v[bm]])
     dst = np.concatenate([v[fm], u[bm]])
     sec = np.concatenate([length[fm] / (f[fm] / np.float32(3.6)), length[bm] / (b[bm] / np.float32(3.6))])
@@ -194,7 +198,7 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
     print(f"  [{mode}] {m:,} uzlů, {len(src):,} hran, {ncomp:,} komponent; "
           f"největší {keep_n.sum():,} uzlů ({keep_n.mean():.1%})", flush=True)
     ek = keep_n[src] & keep_n[dst]
-    src, dst, sec = src[ek], dst[ek], sec[ek]
+    src, dst, sec, sw = src[ek], dst[ek], sec[ek], sw[ek]
     del ek
     remap = np.full(m, -1, np.int32)
     remap[keep_n] = np.arange(int(keep_n.sum()), dtype=np.int32)
@@ -210,7 +214,7 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
     # kontrakce řetězců (délky v plochojevném EPSG:3035)
     mx, my = Transformer.from_crs("EPSG:4326", C.METRIC_CRS, always_xy=True).transform(lon, lat)
     n0 = len(lon)
-    kept, src, dst, sec = contract(n0, src, dst, sec, mx, my, C.MAX_CHAIN_M[mode])
+    kept, src, dst, sec, sw = contract(n0, src, dst, sec, mx, my, C.MAX_CHAIN_M[mode], edge_flag=sw)
     del mx, my
     gc.collect()
     lon, lat, snap = lon[kept], lat[kept], snap[kept]
@@ -229,14 +233,14 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
     del order, rank
 
     o = np.lexsort((dst, src))
-    src, dst, sec = src[o], dst[o], sec[o]
+    src, dst, sec, sw = src[o], dst[o], sec[o], sw[o]
     del o
     nn = len(x)
     indptr = np.zeros(nn + 1, np.int64)
     np.add.at(indptr, src.astype(np.int64) + 1, 1)
     indptr = np.cumsum(indptr)
     out = dict(x=x.astype(np.float32), y=y.astype(np.float32), snap=snap, indptr=indptr,
-               indices=dst.astype(np.int32), weights=sec.astype(np.float32))
+               indices=dst.astype(np.int32), weights=sec.astype(np.float32), eflag=sw.astype(np.uint8))
     out.update(grid_index(x, y, snap))
     return out
 
