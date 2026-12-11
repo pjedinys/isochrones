@@ -81,10 +81,25 @@ jobs:
           restore-keys: cisjr-
 
       # Oficiální celostátní jízdní řády (MD, ftp.cisjr.cz) -> GTFS. Polohy zastávek: JrUtil,
-      # OSM (.pbf, jinak uložený výtah), PID. Když FTP nebo převod selže, web se nasadí jen s PID.
+      # OSM (.pbf, jinak uložený výtah), PID. Úspěšný převod se uloží do cache; když FTP nebo převod
+      # selže, použije se poslední úspěšný (jízdní řády v něm platí 3 týdny dopředu).
       - name: Celostátní jízdní řády (CIS JŘ)
+        id: cisjr
         continue-on-error: true
-        run: python -m izochrony.cisjr --out data/raw/CISJR_GTFS.zip
+        run: |
+          python -m izochrony.cisjr --out data/raw/CISJR_GTFS.zip
+          cp data/raw/CISJR_GTFS.zip data/raw/cisjr/CISJR_GTFS.last_good.zip
+
+      - name: Výpadek CIS JŘ – poslední úspěšný převod
+        if: steps.cisjr.outcome == 'failure'
+        run: |
+          if [ -f data/raw/cisjr/CISJR_GTFS.last_good.zip ]; then
+            cp data/raw/cisjr/CISJR_GTFS.last_good.zip data/raw/CISJR_GTFS.zip
+            echo "::warning::CIS JŘ se dnes nepodařilo stáhnout nebo převést – použit poslední úspěšný převod"
+          else
+            rm -f data/raw/CISJR_GTFS.zip
+            echo "::warning::CIS JŘ se nepodařilo stáhnout ani není starší převod – MHD jen PID"
+          fi
 
       - name: Jízdní řády PID a sloučení
         run: |

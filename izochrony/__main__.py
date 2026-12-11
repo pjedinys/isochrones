@@ -89,7 +89,12 @@ def main(argv=None):
         if C.CISJR_GTFS_ZIP.exists():
             prepare(C.PID_GTFS_ZIP, feed="pid_bez_vlaku", route_filter=pid_without_rail)
             prepare(C.CISJR_GTFS_ZIP, feed="cisjr", route_filter=cis_without_pid)
-            merge(["pid_bez_vlaku", "cisjr"])
+            try:
+                merge(["pid_bez_vlaku", "cisjr"])
+            except RuntimeError as e:   # např. příliš starý převod bez společných dní s PID
+                print(f"VAROVÁNÍ: {e} – MHD jen PID", flush=True)
+                if merged.exists():
+                    _sh.rmtree(merged)
         elif merged.exists():
             _sh.rmtree(merged)   # bez celostátních dat jen PID (nenechat zastaralý sloučený feed)
         # pěší přestupy závisí na zastávkách feedu -> po novém feedu přepočítat
