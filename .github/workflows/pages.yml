@@ -27,7 +27,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       PYTHONUNBUFFERED: "1"
     steps:
@@ -49,22 +49,46 @@ jobs:
         run: |
           echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
+      - name: Cache výškopisu (ČÚZK DMR 5G, mění se zřídka)
+        id: dem
+        uses: actions/cache@v4
+        with:
+          path: data/dem
+          key: dem-dmr5g-10m-${{ hashFiles('izochrony/dem_blocks.json') }}
+
       - name: Cache grafů
         id: cache
         uses: actions/cache@v4
         with:
           path: data/graph/cz
-          key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py') }}
+          key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py', 'izochrony/grade.py', 'izochrony/dem.py', 'izochrony/dem_blocks.json') }}
+
+      - name: Výškopis (jen bez cache, ~250 bloků po 3 MB)
+        if: steps.dem.outputs.cache-hit != 'true' && (steps.cache.outputs.cache-hit != 'true' || inputs.rebuild_graphs)
+        run: python -m izochrony.dem
 
       - name: OSM a grafy (jen bez platné cache)
         if: steps.cache.outputs.cache-hit != 'true' || inputs.rebuild_graphs
         run: |
           python -m izochrony download --what osm --force
           python -m izochrony build --region cz
-          rm -f data/raw/czech-republic-latest.osm.pbf
 
-      - name: Jízdní řády PID
+      - name: Cache stažených dat CIS JŘ (stahují se jen změny)
+        uses: actions/cache@v4
+        with:
+          path: data/raw/cisjr
+          key: cisjr-${{ github.run_id }}
+          restore-keys: cisjr-
+
+      # Oficiální celostátní jízdní řády (MD, ftp.cisjr.cz) -> GTFS. Polohy zastávek: JrUtil,
+      # OSM (.pbf, jinak uložený výtah), PID. Když FTP nebo převod selže, web se nasadí jen s PID.
+      - name: Celostátní jízdní řády (CIS JŘ)
+        continue-on-error: true
+        run: python -m izochrony.cisjr --out data/raw/CISJR_GTFS.zip
+
+      - name: Jízdní řády PID a sloučení
         run: |
+          rm -f data/raw/czech-republic-latest.osm.pbf
           python -m izochrony download --what gtfs --force
           python -m izochrony gtfs
 

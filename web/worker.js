@@ -1,8 +1,8 @@
 /* Izochrony ČR – výpočet v prohlížeči (Web Worker).
  *
  * Data připravuje izochrony/export.py:
- *   data/meta.json, data/<mode>/index.json + t<i>.bin.gz (IT01), data/transit/stops.bin.gz (TR01),
- *   data/transit/tt-YYYYMMDD.bin.gz (TT01)
+ *   data/meta.json, data/<mode>/index.json + t<i>.bin.gz (IT01), data/transit/stops.bin.gz (TR02),
+ *   data/transit/tt-YYYYMMDD.bin.gz (TT03)
  * Algoritmy jsou přepisem Python verze (izochrony/graph.py, raptor.py, transit.py,
  * isochrone.py: _emit_edges) – ta slouží jako reference v testech shody.
  */
@@ -291,13 +291,13 @@ function buildResult(M, visited, budget, ox, oy, lat) {
 async function getStops() {
   if (STOPS) return STOPS;
   const t = performance.now();
-  const r = new Reader(await fetchBin(dataUrl("transit/stops.bin.gz")), "TR01");
+  const r = new Reader(await fetchBin(dataUrl("transit/stops.bin.gz")), "TR02");
   loadMs += performance.now() - t;
   const n = r.u32(), nfp = r.u32();
   STOPS = {
     n, node: r.arr(Int32Array, n), off: Float64Array.from(r.arr(Uint16Array, n), v => v * 0.1),
     slack: Int32Array.from(r.arr(Uint16Array, n)), sx: r.arr(Int32Array, n), sy: r.arr(Int32Array, n),
-    fpPtr: r.arr(Uint32Array, n + 1), fpTo: r.arr(Uint16Array, nfp), fpTime: r.arr(Uint16Array, nfp),
+    fpPtr: r.arr(Uint32Array, n + 1), fpTo: r.arr(Uint32Array, nfp), fpTime: r.arr(Uint16Array, nfp),
   };
   return STOPS;
 }
@@ -305,12 +305,13 @@ async function getStops() {
 async function getTT(date) {
   if (TT.has(date)) return TT.get(date);
   const tl = performance.now();
-  const r = new Reader(await fetchBin(dataUrl(`transit/tt-${date.replaceAll("-", "")}.bin.gz`)), "TT01");
-  const nStops = r.u32(), nPat = r.u32(), nTrips = r.u32(), nSt = r.u32();
+  const r = new Reader(await fetchBin(dataUrl(`transit/tt-${date.replaceAll("-", "")}.bin.gz`)), "TT03");
+  const nStops = r.u32(), nPat = r.u32(), nTrips = r.u32(), nSt = r.u32(), wide = r.u32();
   loadMs += performance.now() - tl;
-  const patStopPtr = r.arr(Uint32Array, nPat + 1), patStops = r.arr(Uint16Array, patStopPtr[nPat]);
+  const patStopPtr = r.arr(Uint32Array, nPat + 1), patStops = r.arr(Uint32Array, patStopPtr[nPat]);
   const patTripPtr = r.arr(Uint32Array, nPat + 1), t0 = r.arr(Int32Array, nTrips);
-  const arrOff = r.arr(Uint16Array, nSt), depOff = r.arr(Uint16Array, nSt), flags = r.arr(Uint8Array, nSt);
+  const Off = wide ? Uint32Array : Uint16Array;   // dny s dálkovými spoji přes 18 h
+  const arrOff = r.arr(Off, nSt), depOff = r.arr(Off, nSt), flags = r.arr(Uint8Array, nSt);
   const tripSt = new Uint32Array(nTrips + 1), arr = new Int32Array(nSt), dep = new Int32Array(nSt);
   for (let p = 0; p < nPat; p++) {
     const len = patStopPtr[p + 1] - patStopPtr[p];
@@ -557,7 +558,7 @@ function probesOf(M, q) {   // kontrolní časy do bodů (stejně jako Python re
 
 // První vlna: u auta okolí při ~58 km/h (vmax je přes 110 km/h a mez by stáhla půl
 // republiky), další vlny jen dlaždice, které jsou z hranice ještě dosažitelné.
-const FIRST_WAVE_V = { car: 16 };
+const FIRST_WAVE_V = { car: 16, bike: 5.1, walk: 1.4 };   // m/s (kolo a chůze: rovina; vmax platí z kopce)
 
 async function compute(q, say, onPartial) {
   const t0 = performance.now();

@@ -18,6 +18,8 @@ OSM_URL = "https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf"
 OSM_PBF = RAW / "czech-republic-latest.osm.pbf"
 PID_GTFS_URL = "https://data.pid.cz/PID_GTFS.zip"
 PID_GTFS_ZIP = RAW / "PID_GTFS.zip"
+# celostátní jízdní řády (CIS JŘ -> GTFS, izochrony/cisjr.py); když existují, sloučí se s PID
+CISJR_GTFS_ZIP = RAW / "CISJR_GTFS.zip"
 
 METRIC_CRS = "EPSG:3035"   # délky a plochy
 GRAPH_CRS = "EPSG:3857"    # souřadnice uzlů a časové mřížky (= dlaždice webové mapy)

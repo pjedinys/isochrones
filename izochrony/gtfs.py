@@ -33,7 +33,8 @@ def _u(a) -> np.ndarray:
     return np.asarray(pd.Series(a).fillna("").astype(str).to_numpy(), dtype=str)
 
 
-def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid") -> Path:
+def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid", route_filter=None) -> Path:
+    """route_filter(routes DataFrame) -> bool maska linek, které zůstanou (spoje ostatních se vynechají)."""
     out = C.GTFS_DIR / feed
     out.mkdir(parents=True, exist_ok=True)
     z = zipfile.ZipFile(zip_path)
@@ -53,6 +54,10 @@ def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid") -> Path:
     cdates = rd("calendar_dates.txt", dtype={"service_id": str})
     transfers = rd("transfers.txt", dtype={"from_stop_id": str, "to_stop_id": str})
     feed_info = rd("feed_info.txt", dtype=str)
+    if route_filter is not None:
+        keep = np.asarray(route_filter(routes), bool)
+        routes = routes[keep].reset_index(drop=True)
+        trips = trips[trips["route_id"].isin(routes["route_id"])].reset_index(drop=True)
 
     # zastávky: jen ty, které se v jízdních řádech vyskytují
     used = pd.Index(st["stop_id"].unique())
@@ -117,8 +122,79 @@ def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid") -> Path:
     return out / "feed.npz"
 
 
+MERGED_FEED = "cz"
+
+# Sloučení PID + CIS JŘ bez duplicit: linky integrované do PID (kód systému 30001 v cis_ids)
+# bere PID ze svých dat; vlaky naopak z CIS JŘ (celostátně, i odřeknutí), PID vlaky se vynechají.
+PID_SYSTEM_ID = "30001"
+
+
+def cis_without_pid(routes):
+    ids = routes["cis_ids"].fillna("") if "cis_ids" in routes else pd.Series("", index=routes.index)
+    return ~ids.str.contains(rf"(?:^|[;,| ]){PID_SYSTEM_ID}(?:$|[;,| ])")
+
+
+def pid_without_rail(routes):
+    return routes["route_type"].astype(int) != 2
+
+
+def merge(feeds: list[str], out_feed: str = MERGED_FEED) -> Path:
+    """Spojí připravené feedy do jednoho (id s předponou zdroje, posunuté indexy).
+
+    Platnost = průnik platností (v každém dni musí být k dispozici všechny zdroje).
+    Přestupy mezi zdroji (např. vlak z celostátních dat -> tramvaj PID) vzniknou samy
+    pěšími přestupy mezi blízkými zastávkami.
+    """
+    parts = [np.load(C.GTFS_DIR / f / "feed.npz") for f in feeds]
+    out: dict[str, list] = {}
+    n_stops = n_routes = n_trips = n_svc = n_st = 0
+    for name, z in zip(feeds, parts):
+        def add(key, val):
+            out.setdefault(key, []).append(val)
+        pre = f"{name}:"
+        add("stop_id", np.char.add(pre, z["stop_id"]))
+        for k in ("stop_name", "stop_lat", "stop_lon", "stop_min_transfer", "route_short", "route_type",
+                  "route_color", "st_arr", "st_dep", "st_pick", "st_drop", "cal_days", "cal_start", "cal_end",
+                  "cd_date", "cd_type"):
+            add(k, z[k])
+        parent = z["stop_parent"]
+        add("stop_parent", np.where(parent != "", np.char.add(pre, parent), ""))
+        add("route_id", np.char.add(pre, z["route_id"]))
+        add("trip_id", np.char.add(pre, z["trip_id"]))
+        add("service_id", np.char.add(pre, z["service_id"]))
+        add("trip_route", z["trip_route"] + n_routes)
+        add("trip_service", z["trip_service"] + n_svc)
+        add("st_stop", z["st_stop"] + n_stops)
+        add("trip_ptr", (z["trip_ptr"] if n_trips == 0 else z["trip_ptr"][1:]) + n_st)
+        add("cal_svc", z["cal_svc"] + n_svc)
+        add("cd_svc", z["cd_svc"] + n_svc)
+        n_stops += len(z["stop_id"])
+        n_routes += len(z["route_id"])
+        n_trips += len(z["trip_id"])
+        n_svc += len(z["service_id"])
+        n_st += len(z["st_stop"])
+    merged = {k: np.concatenate(v) for k, v in out.items()}
+    merged["feed_start"] = np.int32(max(int(z["feed_start"]) for z in parts))
+    merged["feed_end"] = np.int32(min(int(z["feed_end"]) for z in parts))
+    if merged["feed_start"] > merged["feed_end"]:
+        raise RuntimeError(f"feedy {feeds} nemají společné období platnosti")
+    d = C.GTFS_DIR / out_feed
+    d.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(d / "feed.npz", **merged)
+    print(f"GTFS {out_feed} = {' + '.join(feeds)}: {n_stops:,} zastávek, {n_trips:,} spojů, {n_st:,} zastavení, "
+          f"platnost {int(merged['feed_start'])}–{int(merged['feed_end'])}")
+    return d / "feed.npz"
+
+
+def default_feed() -> str:
+    """Sloučený celostátní feed, pokud je připravený, jinak samotné PID."""
+    return MERGED_FEED if (C.GTFS_DIR / MERGED_FEED / "feed.npz").exists() else "pid"
+
+
 class Feed:
-    def __init__(self, feed: str = "pid"):
+    def __init__(self, feed: str | None = None):
+        feed = feed or default_feed()
+        self.name = feed
         z = np.load(C.GTFS_DIR / feed / "feed.npz")
         for k in z.files:
             setattr(self, k, z[k])
@@ -247,14 +323,14 @@ class Timetable:
         )
 
 
-@lru_cache(maxsize=1)
-def load_feed(feed: str = "pid") -> Feed:
-    return Feed(feed)
+@lru_cache(maxsize=2)
+def load_feed(feed: str | None = None) -> Feed:
+    return Feed(feed or default_feed())
 
 
 @lru_cache(maxsize=4)
-def timetable(date: dt.date, feed: str = "pid") -> Timetable:
-    return Timetable.for_date(load_feed(feed), date)
+def timetable(date: dt.date, feed: str | None = None) -> Timetable:
+    return Timetable.for_date(load_feed(feed or default_feed()), date)
 
 
 if __name__ == "__main__":

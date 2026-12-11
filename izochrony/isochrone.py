@@ -21,7 +21,7 @@ from numba import njit
 
 from . import config as C
 from .graph import Graph, merc_scale
-from .gtfs import load_feed, timetable
+from .gtfs import default_feed, load_feed, timetable
 from .polygons import isochrone_polygons
 from .transit import TransitLinks, transit_times
 
@@ -59,7 +59,7 @@ def _graph_ready(path) -> bool:
 def available(region: str) -> list[str]:
     d = C.GRAPH_DIR / region
     out = [m for m in ("walk", "bike", "car") if _graph_ready(d / f"{m}.npz")]
-    if "walk" in out and (C.GTFS_DIR / "pid" / "feed.npz").exists():
+    if "walk" in out and (C.GTFS_DIR / default_feed() / "feed.npz").exists():
         out.append("transit")
     return out
 

@@ -7,3 +7,4 @@ pyproj>=3.6
 contourpy>=1.2
 pandas>=2.2
 pytest>=8
+lerc>=4.0

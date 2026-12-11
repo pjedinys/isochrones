@@ -81,8 +81,17 @@ def main(argv=None):
     if a.cmd == "download":
         download(a.force, a.what)
     elif a.cmd == "gtfs":
-        from .gtfs import prepare
+        import shutil as _sh
+
+        from .gtfs import MERGED_FEED, cis_without_pid, merge, pid_without_rail, prepare
         prepare()
+        merged = C.GTFS_DIR / MERGED_FEED
+        if C.CISJR_GTFS_ZIP.exists():
+            prepare(C.PID_GTFS_ZIP, feed="pid_bez_vlaku", route_filter=pid_without_rail)
+            prepare(C.CISJR_GTFS_ZIP, feed="cisjr", route_filter=cis_without_pid)
+            merge(["pid_bez_vlaku", "cisjr"])
+        elif merged.exists():
+            _sh.rmtree(merged)   # bez celostátních dat jen PID (nenechat zastaralý sloučený feed)
         # pěší přestupy závisí na zastávkách feedu -> po novém feedu přepočítat
         for p in C.GRAPH_DIR.glob("*/transit_links.npz"):
             p.unlink()

@@ -7,10 +7,10 @@ slouží jako referenční implementace, se kterou se výpočet v prohlížeči 
 
 | Mód   | Data | Model |
 |-------|------|-------|
-| pěšky | OSM | 4,8 km/h, schody 2,6 km/h, respektuje `access`/`foot` |
-| kolo  | OSM | 12–18 km/h podle typu cesty a povrchu; na chodníku bez povolení se kolo vede (5 km/h), schody se nese (2 km/h); jednosměrky s výjimkou pro cyklisty |
+| pěšky | OSM + DMR 5G | 4,8 km/h po rovině, sklon podle Toblerovy funkce (−5 % nejrychleji, +10 % ≈ 3,4 km/h), schody 2,6 km/h, respektuje `access`/`foot` |
+| kolo  | OSM + DMR 5G | 12–18 km/h po rovině podle typu cesty a povrchu; do kopce výkonový model (≥ 120 W: +5 % ≈ 8 km/h, +10 % ≈ 4,6 km/h, strměji tlačit 4 km/h), z kopce nejvýš 28 km/h (cesty 18); na chodníku bez povolení se kolo vede, schody se nese; jednosměrky s výjimkou pro cyklisty |
 | auto  | OSM | `maxspeed` (nebo výchozí pro třídu silnice) × koeficient provozu (0,60 do 50 km/h, 0,75 do 90, 0,88 nad), +12 s na semafor, jednosměrky; na dálnici se nelze připojit z boku |
-| MHD   | GTFS PID + OSM | RAPTOR (max. 4 přestupy), docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
+| MHD   | CIS JŘ (celá ČR) + GTFS PID + OSM | RAPTOR (max. 4 přestupy), docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
 
 U MHD se výpočet spustí pro několik odjezdů v okně (výchozí 5 odjezdů během 10 minut) a
 v každém místě se vezme zvolený percentil (medián). Izochrona tak nezávisí na tom, jestli
@@ -28,6 +28,10 @@ py -3.13 -m venv .venv
 .venv\Scripts\python serve.py --port 8000         # site/ na http://127.0.0.1:8000 (jako Pages)
 ```
 
+Před `build` stáhněte výškopis: `python -m izochrony.dem` (ČÚZK DMR 5G, 10 m, ~250 bloků,
+jednorázově; bez něj se chůze a kolo staví bez sklonu). Mosty a tunely mají rovnoměrný
+sklon mezi koncovými body, výšky se podél cesty vyhlazují v okně ±10 m.
+
 `build` staví každý mód v samostatném procesu (celá ČR: chůze 12,6 mil. uzlů před kontrakcí,
 jinak by se nevešla do paměti). Po úpravě jen `web/` stačí `export --app-only`.
 
@@ -43,6 +47,15 @@ grafu) a mezi běhy je drží v cache; pak stáhne GTFS, vyexportuje `site/`, ov
 v prohlížeči s Pythonem a nasadí. V nastavení repozitáře je potřeba
 *Settings → Pages → Source: GitHub Actions*.
 
+## Jízdní řády pro celou ČR
+
+Oficiální data Ministerstva dopravy (CIS JŘ, ftp.cisjr.cz): autobusy a městská doprava v NeTEx,
+vlaky z NeTEx a ze zpráv CZPTT SŽ (kmen nového jízdního řádu, změny, odřeknutí). Do GTFS je převádí
+`python -m izochrony.cisjr` (`data/raw/CISJR_GTFS.zip`, první běh stáhne ~660 MB, další jen změny)
+a `python -m izochrony gtfs` je sloučí s PID bez duplicit: linky integrované do PID (kód systému
+30001) bere z PID, vlaky z CIS JŘ. Platnost = průnik obou (PID ~2 týdny dopředu), proto workflow
+běží denně. Bez celostátních dat se použije jen PID.
+
 ## Data stránky (`site/data`)
 
 Graf každého módu je rozdělený na dlaždice = listy kvadrantového stromu nad globálním
@@ -55,8 +68,8 @@ vzdálenosti `čas × vmax` (u MHD i kolem dosažených zastávek) a drží je v
 | `meta.json` | módy, parametry, dny s jízdními řády |
 | `<mód>/index.json` | dlaždice `[první uzel, počet, x0, y0, x1, y1]`, `vmax` (m/s) |
 | `<mód>/t<i>.bin.gz?v=<verze>` | `IT01`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici |
-| `transit/stops.bin.gz` | `TR01`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy |
-| `transit/tt-YYYYMMDD.bin.gz` | `TT01`: jízdní řád dne pro RAPTOR (vzory, spoje, časy od začátku spoje) |
+| `transit/stops.bin.gz` | `TR02`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy |
+| `transit/tt-YYYYMMDD.bin.gz` | `TT03`: jízdní řád dne pro RAPTOR (vzory, spoje, časy od začátku spoje) |
 
 Formáty zapisuje `izochrony/export.py` a čte `web/worker.js`.
 
@@ -113,15 +126,16 @@ Co k tomu přispívá:
 
 ## Omezení a další kroky
 
-- Bez výškopisu: kolo a chůze do kopce jsou optimistické (Praha je kopcovitá) – doplnit
-  sklon z DMR 5G ČÚZK.
 - Auto bez reálné dopravy (otevřená data o rychlostech v ČR nejsou); koeficienty jsou
   heuristika. Bez odbočovacích zákazů.
 - Stanice metra jako paušál 90 s; GTFS `pathways` PID nemají u většiny stanic časy.
-- MHD jen PID. Celostátní jízdní řády (CIS JŘ, formát JDF; vlaky SŽ ve formátu CZPTT) by šly
-  doplnit převodem do GTFS.
+- Polohy zastávek celostátních jízdních řádů nejsou oficiální (CIS JŘ je nepublikuje):
+  86 % autobusových a MHD zastávek je z komunitního převodu JrUtil (data.jr.ggu.cz), vlakové
+  stanice z OSM (kód SR70), zbytek odhadem; ~5 % zastávek polohu nemá a spoje je vynechají.
+- Stanoviště (nástupiště) autobusových zastávek mimo PID v datech nejsou – zastávka = název.
 - Počet obyvatel v dosahu: napojit síť obyvatel (GEOSTAT 2021, 1 km).
 - Export ploch (GeoJSON) je jen v Python části (`izochrony/polygons.py`), ne na stránce.
 
-Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID (otevřená data),
+Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID (otevřená data) a
+Ministerstvo dopravy – CIS JŘ (ftp.cisjr.cz), výškopis © ČÚZK (DMR 5G),
 podkladové mapy © OpenStreetMap, © ČÚZK.

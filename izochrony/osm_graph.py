@@ -24,7 +24,10 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
 from . import config as C
+from . import dem
 from .contract import contract
+from .grade import SMOOTH_M, WAY_FLAT, WAY_STEPS, smooth_ref_heights
+from .grade import apply as apply_grade
 from .profiles import PROFILES, TAG_KEYS
 
 MODES = ("walk", "bike", "car")
@@ -47,6 +50,7 @@ def read_osm(pbf, bbox, modes):
     way_ptr = array("q", [0])
     speeds = {m: (array("f"), array("f")) for m in modes}
     no_snap = array("b")  # cesta, na kterou se nelze připojit z boku (dálnice)
+    wflag = array("b")    # grade.WAY_FLAT (most/tunel), grade.WAY_STEPS (schody)
     signals = array("q")
 
     if bbox:
@@ -82,6 +86,8 @@ def read_osm(pbf, bbox, modes):
             speeds[m][0].append(sp[m][0])
             speeds[m][1].append(sp[m][1])
         no_snap.append(1 if tags.get("highway") in C.CAR_NO_SNAP else 0)
+        wflag.append((WAY_FLAT if tags.get("bridge", "no") != "no" or tags.get("tunnel", "no") != "no" else 0)
+                     | (WAY_STEPS if tags.get("highway") == "steps" else 0))
         n_ways += 1
         if n_ways % 500_000 == 0:
             print(f"  {n_ways:,} cest, {len(node_ids):,} uzlů, {time.time() - t0:.0f} s", flush=True)
@@ -91,7 +97,7 @@ def read_osm(pbf, bbox, modes):
             np.frombuffer(ys, np.int32), np.frombuffer(way_ptr, np.int64),
             {m: (np.frombuffer(f, np.float32), np.frombuffer(b, np.float32))
              for m, (f, b) in speeds.items()},
-            np.frombuffer(no_snap, np.int8), np.frombuffer(signals, np.int64))
+            np.frombuffer(no_snap, np.int8), np.frombuffer(signals, np.int64), np.frombuffer(wflag, np.int8))
 
 
 def morton_order(x, y):
@@ -120,7 +126,7 @@ def _seg_lengths(u, v, x7, y7, chunk=2_000_000):
     return out
 
 
-def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig):
+def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=None, wflag=None):
     """inv: index unikátního uzlu pro každý odkaz cesty; x7/y7: souřadnice uzlů v 1e-7°."""
     n = len(x7)
     way_of = np.repeat(np.arange(len(way_ptr) - 1, dtype=np.int32), np.diff(way_ptr))
@@ -131,13 +137,20 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig):
     del way_of
     u = inv[seg]
     v = inv[seg + 1]
-    del seg
     nz = u != v
-    u, v, w_of = u[nz], v[nz], w_of[nz]
+    u, v, w_of, seg = u[nz], v[nz], w_of[nz], seg[nz]
     del nz
     length = _seg_lengths(u, v, x7, y7)
     f = fwd[w_of]
     b = bwd[w_of]
+    if h_ref is not None and mode in ("walk", "bike"):
+        # sklon z vyhlazených výšek; stoupání ve směru cesty kladné
+        slope = (h_ref[seg + 1] - h_ref[seg]) / np.maximum(length, 1.0)
+        f, b = apply_grade(mode, f, b, slope, wflag[w_of])
+        up = np.nan_to_num(slope) > 0.03
+        print(f"  [{mode}] sklon: {np.isfinite(slope).mean():.1%} úseků s výškou, "
+              f"{up.mean():.1%} stoupá přes 3 %", flush=True)
+        del slope, up
 
     # uzel je "přichytitelný", když leží na aspoň jedné ne-dálniční cestě
     snap = np.zeros(n, bool)
@@ -151,6 +164,7 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig):
         snap[v] = True
     del w_of
 
+    del seg
     fm, bm = f > 0, b > 0
     src = np.concatenate([u[fm], v[bm]])
     dst = np.concatenate([v[fm], u[bm]])
@@ -254,7 +268,7 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
     out = C.GRAPH_DIR / region
     out.mkdir(parents=True, exist_ok=True)
     print(f"Region {region}: {reg['label']}, módy {modes}", flush=True)
-    ids, xs, ys, way_ptr, speeds, no_snap, signals = read_osm(pbf, reg["bbox"], modes)
+    ids, xs, ys, way_ptr, speeds, no_snap, signals, wflag = read_osm(pbf, reg["bbox"], modes)
     uniq, first_idx, inv = np.unique(ids, return_index=True, return_inverse=True)
     del ids
     inv = inv.astype(np.int32)
@@ -263,9 +277,21 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
     is_sig = np.isin(uniq, signals)
     del uniq, signals
     gc.collect()
+    h_ref = None
+    if any(m in ("walk", "bike") for m in modes):
+        if dem.available():
+            t0 = time.time()
+            h_node = dem.sample_wgs(x7 * 1e-7, y7 * 1e-7)
+            seglen = _seg_lengths(inv[:-1], inv[1:], x7, y7)
+            h_ref = smooth_ref_heights(h_node[inv], seglen, way_ptr, wflag, SMOOTH_M)
+            print(f"  výšky: {np.isfinite(h_node).mean():.1%} uzlů z DMR 5G ({time.time() - t0:.0f} s)", flush=True)
+            del h_node, seglen
+            gc.collect()
+        else:
+            print("  VAROVÁNÍ: chybí výškopis (python -m izochrony.dem) – chůze a kolo bez sklonu", flush=True)
     for mode in modes:
         t0 = time.time()
-        g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig)
+        g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig, h_ref, wflag)
         np.savez(out / f"{mode}.npz", **g)
         print(f"  [{mode}] uloženo {out / (mode + '.npz')}: {len(g['x']):,} uzlů, "
               f"{len(g['indices']):,} hran ({time.time() - t0:.0f} s)", flush=True)

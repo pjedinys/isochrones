@@ -6,8 +6,8 @@ Výpočet běží v prohlížeči (web/worker.js); tady se jen připraví data:
   site/data/meta.json                    – módy, parametry, dny s jízdními řády
   site/data/<mode>/index.json            – dlaždice: [start, počet, x0, y0, x1, y1]
   site/data/<mode>/t<i>.bin.gz           – uzly a hrany jedné dlaždice (formát IT01)
-  site/data/transit/stops.bin.gz         – napojení zastávek a pěší přestupy (TR01)
-  site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT01)
+  site/data/transit/stops.bin.gz         – napojení zastávek a pěší přestupy (TR02)
+  site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03)
 
 Dlaždice = listy kvadrantového stromu nad globálním Z-pořadím uzlů: uzly jedné
 dlaždice tvoří souvislý rozsah id, takže hrana míří na globální id a prohlížeč najde
@@ -29,7 +29,7 @@ import numpy as np
 
 from . import config as C
 from .graph import Graph, to_merc
-from .gtfs import TRANSFER_SLACK_S, Timetable, load_feed
+from .gtfs import TRANSFER_SLACK_S, Timetable, default_feed, load_feed
 from .transit import TransitLinks
 
 MAX_TILE_NODES = 16_000
@@ -165,14 +165,12 @@ def export_transit(region: str, walk_rank: np.ndarray, out: Path):
     node = np.where(links.stop_node >= 0, walk_rank[np.maximum(links.stop_node, 0)], -1).astype(np.int32)
     off = np.clip(np.round(links.stop_off * 10), 0, 65535).astype(np.uint16)
     slack = np.maximum(feed.stop_min_transfer, TRANSFER_SLACK_S).astype(np.uint16)
-    if feed.n_stops > 65535:
-        raise RuntimeError("víc než 65535 zastávek")
     sx, sy = to_merc(feed.stop_lon, feed.stop_lat)
     total = _gz(d / "stops.bin.gz", [
-        b"TR01" + struct.pack("<II", feed.n_stops, len(links.fp_to)),
+        b"TR02" + struct.pack("<II", feed.n_stops, len(links.fp_to)),
         node.tobytes(), off.tobytes(), slack.tobytes(),
         np.round(np.asarray(sx)).astype(np.int32).tobytes(), np.round(np.asarray(sy)).astype(np.int32).tobytes(),
-        links.fp_ptr.astype(np.uint32).tobytes(), links.fp_to.astype(np.uint16).tobytes(),
+        links.fp_ptr.astype(np.uint32).tobytes(), links.fp_to.astype(np.uint32).tobytes(),
         np.clip(links.fp_time, 0, 65535).astype(np.uint16).tobytes()])
     lo, hi = feed.valid_range()
     dates = []
@@ -188,20 +186,24 @@ def export_transit(region: str, walk_rank: np.ndarray, out: Path):
         base = np.repeat(t0_trip, st_len)
         arr_off = tt.st_arr.astype(np.int64) - base
         dep_off = tt.st_dep.astype(np.int64) - base
-        if arr_off.min() < 0 or dep_off.max() > 65535:
-            raise RuntimeError(f"{day}: časy spoje mimo rozsah uint16")
+        if arr_off.min() < 0:
+            raise RuntimeError(f"{day}: čas zastávky před začátkem spoje")
+        # mezinárodní dálkové autobusy jedou přes 18 h -> takový den má časy v uint32
+        wide = int(max(arr_off.max(), dep_off.max()) > 65535)
+        off_t = np.uint32 if wide else np.uint16
         flags = (tt.st_board.astype(np.uint8) | (tt.st_alight.astype(np.uint8) << 1))
         total += _gz(d / f"tt-{day:%Y%m%d}.bin.gz", [
-            b"TT01" + struct.pack("<IIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr)),
-            tt.pat_stop_ptr.astype(np.uint32).tobytes(), tt.pat_stops.astype(np.uint16).tobytes(),
+            b"TT03" + struct.pack("<IIIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr), wide),
+            tt.pat_stop_ptr.astype(np.uint32).tobytes(), tt.pat_stops.astype(np.uint32).tobytes(),
             tt.pat_trip_ptr.astype(np.uint32).tobytes(), t0_trip.astype(np.int32).tobytes(),
-            arr_off.astype(np.uint16).tobytes(), dep_off.astype(np.uint16).tobytes(), flags.tobytes()])
+            arr_off.astype(off_t).tobytes(), dep_off.astype(off_t).tobytes(), flags.tobytes()])
         dates.append(day.isoformat())
         day += dt.timedelta(days=1)
     print(f"  [transit] {feed.n_stops:,} zastávek, {len(dates)} dní, {total / 1e6:.1f} MB gz "
           f"({time.time() - t0:.0f} s)", flush=True)
     return {"from": lo.isoformat(), "to": hi.isoformat(), "dates": dates, "stops": int(feed.n_stops),
-            "area": "PID (Praha a Středočeský kraj)", "mb": round(total / 1e6, 1)}
+            "area": "celá ČR (CIS JŘ + PID)" if feed.name == "cz" else "PID (Praha a Středočeský kraj)",
+            "feed": feed.name, "mb": round(total / 1e6, 1)}
 
 
 def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("walk", "bike", "car"),
@@ -227,7 +229,7 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
         meta["modes"][mode] = info
         if mode == "walk":
             walk_rank = rank
-    if transit and walk_rank is not None and (C.GTFS_DIR / "pid" / "feed.npz").exists():
+    if transit and walk_rank is not None and (C.GTFS_DIR / default_feed() / "feed.npz").exists():
         meta["transit"] = export_transit(region, walk_rank, data)
     (data / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
