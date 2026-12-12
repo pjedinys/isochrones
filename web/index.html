@@ -23,7 +23,7 @@
   #panel { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
   .scroll { flex: 1; min-height: 0; overflow-y: auto; }
   #map { height: 100%; }
-  .top { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+  .top { padding: 12px 14px 10px; }
   .body { padding: 4px 14px 16px; }
   #panel.folded .body { display: none; }
   .head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
@@ -89,7 +89,7 @@
   .sw { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: 3px; margin-right: 8px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 14px; }
   .hint.tight { margin-top: 6px; }
-  .routebox { margin: 6px -14px 0; font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  .routebox { margin: 6px -14px 0; font-size: 13px; padding-bottom: 14px; }   /* bez čar nad a pod trasou, mezera pod ní */
   .routebox.busy { opacity: .55; }
   .rhead { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px; font-weight: 600; }
   .rhead .err { color: var(--err); font-weight: 400; }
