@@ -1189,8 +1189,12 @@ map.on("click", e => {
   const p = [e.latlng.lat, e.latlng.lng];
   if (pickTarget !== null) { const k = pickTarget; pickTarget = null; setPoint(k, p); return; }   // vybrané pole -> sem
   if (pendingStop) { routePts.push(p); pendingStop = false; computeRoute(); return; }
-  if (!cur().origin) { setOrigin(p[0], p[1]); return; }
-  routePts = [p]; routeData = null; computeRoute();   // klik = cíl trasy; výchozí bod: tažením značky nebo přes pole
+  // klik na čáry dosahu = trasa sem; jinam = nový výchozí bod (stará trasa pryč). Trasa mimo dosah: pole „Kam?“
+  if (cur().origin && data && timeAt(map.latLngToContainerPoint(e.latlng)) >= 0) {
+    routePts = [p]; routeData = null; computeRoute(); return;
+  }
+  if (routePts.length) clearRoute();
+  setOrigin(p[0], p[1]);
 });
 map.on("moveend", () => {
   const z = map.getZoom();

@@ -43,8 +43,8 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   „+ Přidat zastávku“, přepínač „Odjezd / Příjezd“ a u MHD čas (výchozí „teď“, nebo HH:MM z nabídky
   či napsaný) s dnem. U MHD výběr „pěšky / autem P+R /
   kolo nechat / kolo do vlaku“. Okno odjezdů (10 min) a medián jsou pevné.
-- **Klik do mapy** = cíl trasy (první klik dá výchozí bod; ten se přesouvá tažením značky, nebo
-  klikem do jeho pole a do mapy). Bod daleko od sítě se sám přesune na nejbližší místo sítě.
+- **Klik na čáry dosahu** = trasa sem, **klik jinam** = nový výchozí bod (stará trasa zmizí). Cíl
+  mimo dosah jde zadat do pole „Kam?“ (souřadnicemi, nebo klikem do pole a pak do mapy). Bod daleko od sítě se sám přesune na nejbližší místo sítě.
   × u výchozího bodu vyčistí mapu.
 - **Trasy**: auto, kolo a pěšky po ulicích, u MHD seznam až 5 spojů do hodiny (ostatní šedě
   v mapě, klik vybere). Mezizastávky (navigace A → B přes body), u „do bodu“ řetězené pozpátku.
