@@ -32,15 +32,35 @@ let FETCH = (...a) => fetch(...a);  // v Node / testech vlastní čtení soubor�
 const dataUrl = (path) => BASE + path + (VER ? `?v=${encodeURIComponent(VER)}` : "");
 async function loadMeta() {
   if (!META) {
-    const r = await FETCH(BASE + "meta.json", { cache: "no-cache" });
-    if (!r.ok) throw new Error(`Nelze načíst ${BASE}meta.json (${r.status})`);
+    const r = await fetchOk(BASE + "meta.json", { cache: "no-cache" });
     META = await r.json(); VER = META.built;
   }
   return META;
 }
+// Stahování: nanejvýš 12 souběžně (víc najednou GitHub Pages občas odmítne – 503) a přechodné chyby
+// (5xx, 429, výpadek sítě) se zkusí znovu po 0,25 / 0,75 / 2,25 s; 404 apod. se opakováním nespraví.
+const NET_MAX = 12, netWait = [];
+let netActive = 0;
+async function netSlot() {
+  if (netActive < NET_MAX) { netActive++; return; }
+  await new Promise(r => netWait.push(r));   // místo předá uvolněné stahování (netFree)
+}
+function netFree() { const next = netWait.shift(); if (next) next(); else netActive--; }
+async function fetchOk(url, init) {
+  let last;
+  for (let a = 0; a < 4; a++) {
+    if (a) await new Promise(res => setTimeout(res, 250 * 3 ** (a - 1)));
+    await netSlot();
+    let r;
+    try { r = await FETCH(url, init); } catch (e) { last = e; continue; } finally { netFree(); }
+    if (r.ok) return r;
+    last = new Error(`Nelze načíst ${url} (${r.status})`);
+    if (r.status < 500 && r.status !== 429) break;
+  }
+  throw last;
+}
 async function fetchBin(url, acc = ACC) {
-  const r = await FETCH(url);
-  if (!r.ok) throw new Error(`Nelze načíst ${url} (${r.status})`);
+  const r = await fetchOk(url);
   let buf = await r.arrayBuffer();
   if (acc) acc.bytes += buf.byteLength;
   const h = new Uint8Array(buf, 0, 2);
@@ -179,7 +199,7 @@ async function getMode(mode, acc = ACC) {
   return M;
 }
 async function loadMode(mode) {
-  const idx = await (await FETCH(dataUrl(`${mode}/index.json`))).json();
+  const idx = await (await fetchOk(dataUrl(`${mode}/index.json`))).json();
   const nt = idx.tiles.length, starts = new Int32Array(nt);
   for (let i = 0; i < nt; i++) starts[i] = idx.tiles[i][0];
   const M = { mode, n: idx.n, vmax: idx.vmax, index: idx.tiles, starts, tiles: new Array(nt), pending: new Map(),
@@ -1873,11 +1893,12 @@ async function reach(M, mx, my, lat, budget, say, onPartial, view = null, useCor
   const missing = det0.filter(i => !M.tiles[i]).length + core0.filter(i => !M.tiles[i] && !M.core[i]).length;
   let nTiles = 0, early = null;
   if (onPartial && missing >= STREAM_MIN_TILES) {
-    // vše se začne stahovat hned; nejbližší dlaždice (třetina poloměru) se dočkají zvlášť -> výsledek okolí
-    early = core ? Promise.all([ensureTiles(M, det0), ensureCore(M, core0)]) : Promise.all([ensureTiles(M, det0)]);
+    // nejbližší dlaždice (třetina poloměru) do fronty stahování napřed, hned za nimi zbytek
     const accN = { ms: 0, bytes: 0 }, rn = Math.max(pad * sc, r1 / 3);
-    await (core ? Promise.all([ensureTiles(M, tilesNear(M, mx, my, pad * sc), accN), ensureCore(M, tilesNear(M, mx, my, rn), accN)])
-                : ensureTiles(M, tilesNear(M, mx, my, rn), accN));
+    const near = core ? Promise.all([ensureTiles(M, tilesNear(M, mx, my, pad * sc), accN), ensureCore(M, tilesNear(M, mx, my, rn), accN)])
+                      : ensureTiles(M, tilesNear(M, mx, my, rn), accN);
+    early = core ? Promise.all([ensureTiles(M, det0), ensureCore(M, core0)]) : Promise.all([ensureTiles(M, det0)]);
+    await near;
     ACC.bytes += accN.bytes;
     if (!(await settled(early, 30))) {
       const [sN, sT] = originSources(M, mx, my, lat), vis = dijkstra(M, sN, sT, budget, core, rev);

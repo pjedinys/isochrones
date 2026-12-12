@@ -345,6 +345,8 @@ Co k tomu přispívá:
   něco stojí; celý Dijkstra ve WebAssembly by potřeboval kopie dlaždic v jeho paměti).
 - **Zahřátí** (`warmup`): první 2–3 výpočty po načtení stránky jsou jinak o 50–90 ms pomalejší.
 - **Fronta s kanály**: při tažení značky se počítá jen nejnovější poloha.
+- **Stahování**: nanejvýš 12 souběžně (GitHub Pages při větším návalu občas vrátí 503), přechodné
+  chyby (5xx, 429, výpadek sítě) se zkusí znovu po 0,25 / 0,75 / 2,25 s.
 - Změřeno a zamítnuto: jemnější dlaždice, varint, předpočítané tabulky zastávka → ulice (stovky MB),
   rozdělení odjezdů jednoho výpočtu mezi víc workerů (bez zrychlení), přeskakování hran podle největší
   složky vektoru (pomalejší), vynechání řazení uzlů a opakované použití polí odchodu (bez změny).
