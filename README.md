@@ -73,6 +73,11 @@ hledání s nízkou prioritou – každý nový výpočet je předběhne; pěšk
 **Plynulé barvy bez časového limitu**: počítá se do štědré meze (auto 5 h, kolo 3 h, pěšky a MHD 2 h),
 stupnice barev se přizpůsobí nejdelšímu času ve výřezu mapy.
 
+**Podklad**: jen ortofoto ČÚZK s popisky – názvy obcí a jejich částí, řek (Geonames) a ulic (RÚIAN, od
+zoomu 16), bílé s tmavým lemem. ČÚZK popisky jako dlaždice nemá: ArcGIS `export` s vlastním stylem
+(`dynamicLayers`: bez čar ulic a značek obcí, obce podle měřítka – krajská města vždy, města od zoomu 9,
+obce od 12) vykreslí jeden obrázek na celý výřez (po dlaždicích by se popisky na hranách ořezávaly).
+
 **Bod mimo síť**: do 600 m od sítě se k bodu přičte chůze k nejbližším uzlům; dál (les, voda, auto mimo
 silnice, klik mimo ČR) se výchozí bod sám přesune na nejbližší místo sítě a značka tam poskočí. Nejbližší
 uzel se hledá v libovolné vzdálenosti: dlaždice podle vzdálenosti obálky, načtou se jen ty, kde může ležet
@@ -225,4 +230,4 @@ Co k tomu přispívá:
 
 Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID a KORDIS JMK (otevřená data) a
 Ministerstvo dopravy – CIS JŘ (ftp.cisjr.cz), výškopis © ČÚZK (DMR 5G),
-podkladové mapy © OpenStreetMap, © ČÚZK.
+podklad (ortofoto) a popisky © ČÚZK (Geonames, RÚIAN).

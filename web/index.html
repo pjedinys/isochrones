@@ -121,7 +121,6 @@
     font-weight: 700; font-size: 12px; border: 2px solid var(--accent); color: var(--accent); background: var(--panel); }
   .tab .tag { width: 22px; height: 22px; }
   .tab.on .tag, .pin.on { background: var(--accent); color: var(--accent-ink); }
-  .pin { box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .tabs .rbtn { width: 30px; height: 30px; }
   .combine { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
   .combine .seg { flex: 1; }
@@ -136,24 +135,23 @@
     background: var(--ink); color: var(--panel); font-size: 12px; pointer-events: none; }
   .dropup { position: relative; }
   .pop { position: absolute; right: 0; bottom: 44px; width: 290px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
-    background: var(--panel); color: var(--ink); box-shadow: 0 4px 16px rgba(0,0,0,.3); font-size: 12px; z-index: 1000; }
+    background: var(--panel); color: var(--ink); font-size: 12px; z-index: 1000; }
   .pop div + div { margin-top: 6px; color: var(--muted); }
   .link { display: block; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px;
     padding: 6px 0 0; cursor: pointer; text-align: left; }
   .link:disabled { opacity: .4; cursor: default; }
   #add-stop { padding: 0 0 0 24px; }
-  .tiles-grey { filter: grayscale(1) contrast(.85) brightness(1.06); }
-  @media (prefers-color-scheme: dark) { .tiles-grey { filter: grayscale(1) invert(1) contrast(.8) brightness(.9); } }
   #hover { position: absolute; z-index: 650; pointer-events: none; padding: 2px 7px; border-radius: 4px;
     background: rgba(20,20,20,.85); color: #fff; font-size: 12px; display: none; white-space: nowrap; }
   .maplegend { background: var(--panel); color: var(--ink); padding: 6px 10px; border-radius: 8px; min-width: 170px; max-width: 250px;
-    box-shadow: 0 1px 5px rgba(0,0,0,.3); font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   .maplegend table { font-size: 12px; }
+  .leaflet-bar, .leaflet-touch .leaflet-bar { box-shadow: none; border: 1px solid rgba(0,0,0,.25); }
   .maplegend .lh { font-weight: 600; border-bottom: 0; padding-bottom: 2px; }
   .maplegend:has(#legend:empty) { display: none; }
   .callout-anchor { width: 0; height: 0; }
   .callout { position: absolute; transform: translate(-50%, -50%); display: flex; gap: 4px; align-items: center; white-space: nowrap;
-    background: #fff; color: #1d1d1b; padding: 3px 7px; border-radius: 7px; box-shadow: 0 1px 4px rgba(0,0,0,.45);
+    background: #fff; color: #1d1d1b; padding: 3px 7px; border-radius: 7px;
     font: 600 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
   .callout.alt { color: #5f6368; font-weight: 500; cursor: pointer; }
   .callout .ln { font-size: 11px; line-height: 16px; min-width: 18px; }
@@ -262,16 +260,63 @@ let meta = null, data = null, cuts = [];
 
 // ------------------------------------------------------------------ mapa
 const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.8, 15.47], 8);
-const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright">přispěvatelé OpenStreetMap</a>';
-const CUZK = "https://ags.cuzk.gov.cz/arcgis1/rest/services/";
-const base = {
-  "OSM šedá": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: OSM_ATTR, className: "tiles-grey" }),
-  "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: OSM_ATTR }),
-  "ČÚZK ZTM": L.tileLayer(CUZK + "ZTM_WM/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© ČÚZK" }),
-  "ČÚZK ortofoto": L.tileLayer(CUZK + "ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}", { maxZoom: 20, attribution: "© ČÚZK" }),
-};
-base["OSM šedá"].addTo(map);
-L.control.layers(base).addTo(map);
+// podklad: jen ortofoto ČÚZK s popisky (bez přepínače podkladů)
+L.tileLayer("https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
+            { maxZoom: 20, attribution: "Ortofoto a popisky © ČÚZK" }).addTo(map);
+// Popisky: ČÚZK Geonames (obce, části obcí, řeky a vodní plochy) a RÚIAN (názvy ulic bez čar ulic, bílé
+// s tmavým lemem). Dlaždice dlaždicové služby s popisky ČÚZK nemá – ArcGIS „export“ vykreslí obrázek na
+// celý výřez (po dlaždicích by se popisky na hranách ořezávaly), po posunu mapy se vymění.
+map.createPane("labels");
+map.getPane("labels").style.zIndex = 450;   // nad čarami izochrony a trasy, pod značkami
+map.getPane("labels").style.pointerEvents = "none";
+const AGS = "https://ags.cuzk.gov.cz/arcgis/rest/services/";
+const labelSym = (size) => ({ type: "esriTS", color: [255, 255, 255, 255], haloColor: [20, 20, 20, 220], haloSize: 1.5,
+                               font: { family: "Arial", size, weight: "bold" } });
+const STREET_LABELS = JSON.stringify([{ id: 4, source: { type: "mapLayer", mapLayerId: 4 }, drawingInfo: {
+  renderer: { type: "simple", symbol: { type: "esriSLS", style: "esriSLSNull", color: [0, 0, 0, 0], width: 0 } },
+  showLabels: true,
+  labelingInfo: [{ labelExpression: "[nazev]", labelPlacement: "esriServerLinePlacementCenterAlong",
+    deconflictionStrategy: "dynamic", removeDuplicates: "all", lineConnection: "minimizeLabels", symbol: labelSym(8.5) }] } }]);
+// obce: výchozí styl služby je ukazuje až zblízka (obce od 1 : 100 000) -> vlastní úrovně podle měřítka:
+// krajská města vždy, města od zoomu 9, obce a městyse od 12, části obcí podle služby (od 14)
+const placeCls = (where, size, minScale, priority) => ({ labelExpression: "[jmeno]", where, minScale, maxScale: 0, priority,
+  labelPlacement: "esriServerPointLabelPlacementCenterCenter", deconflictionStrategy: "dynamic", removeDuplicates: "all",
+  symbol: labelSym(size) });
+const noSym = { type: "simple", symbol: { type: "esriSMS", style: "esriSMSCircle", color: [0, 0, 0, 0], size: 0 } };
+const PLACE_LABELS = JSON.stringify([
+  { id: 0, source: { type: "mapLayer", mapLayerId: 0 }, drawingInfo: { renderer: noSym, showLabels: true, labelingInfo: [
+    placeCls("druh IN ('Hlavní město', 'Krajské město')", 12, 0, 1),
+    placeCls("druh = 'Město'", 10, 1200000, 5),
+    placeCls("druh IN ('Obec', 'Městys')", 9, 150000, 10),
+    placeCls("druh = 'Odloučená část obce, města'", 8.5, 40000, 12)] } },
+  { id: 1, source: { type: "mapLayer", mapLayerId: 1 }, drawingInfo: { renderer: noSym, showLabels: true, labelingInfo: [placeCls("1=1", 9, 0, 8)] } },
+  { id: 2, source: { type: "mapLayer", mapLayerId: 2 }, drawingInfo: { renderer: noSym, showLabels: true, labelingInfo: [placeCls("1=1", 8.5, 0, 12)] } },
+  { id: 5, source: { type: "mapLayer", mapLayerId: 5 } },   // řeky a vodní plochy ve stylu služby (modře)
+  { id: 6, source: { type: "mapLayer", mapLayerId: 6 } },
+]);
+const LabelLayer = L.Layer.extend({
+  initialize(url, params) { this.url = url; this.params = params; this.seq = 0; this.img = null; },
+  onAdd(m) { m.on("moveend", this._update, this); this._update(); },
+  onRemove(m) { m.off("moveend", this._update, this); if (this.img) this.img.remove(); },
+  _update() {
+    const m = this._map, b = m.getBounds(), sz = m.getSize();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(sz.x, sz.y, 1));   // ostré písmo, služba max. 4096 px
+    const [x0, y0] = toMerc(b.getWest(), b.getSouth()), [x1, y1] = toMerc(b.getEast(), b.getNorth());
+    const q = new URLSearchParams({ bbox: [x0, y0, x1, y1].map(v => v.toFixed(1)).join(","), bboxSR: 3857, imageSR: 3857,
+      size: `${Math.round(sz.x * dpr)},${Math.round(sz.y * dpr)}`, dpi: Math.round(96 * dpr), format: "png32",
+      transparent: "true", f: "image", ...this.params });
+    const seq = ++this.seq, img = L.imageOverlay(`${this.url}/export?${q}`, b, { pane: "labels", interactive: false });
+    img.once("load", () => {   // starý obrázek zmizí, až je nový načtený; opožděný starší dotaz se zahodí
+      if (seq !== this.seq) { img.remove(); return; }
+      if (this.img) this.img.remove();
+      this.img = img;
+    });
+    img.once("error", () => img.remove());
+    img.addTo(m);
+  },
+});
+new LabelLayer(AGS + "GEONAMES/Geonames/MapServer", { dynamicLayers: PLACE_LABELS }).addTo(map);
+new LabelLayer(AGS + "RUIAN/MapServer", { dynamicLayers: STREET_LABELS }).addTo(map);
 
 // Vlastní canvas vrstva: úseky se promítají rovnou z Web Mercatoru do pixelů
 // (bez Leafletu na každý bod) a kreslí se dávkově po barvách jen ve výřezu.
@@ -361,7 +406,8 @@ function draw(ctx, size, X) {
     const p = paths[cont ? Math.min(CONT_N - 1, Math.floor(tc / Tc * CONT_N)) : bandOf(tc)];
     p.moveTo(x1, y1); p.lineTo(x2, y2);
   }
-  const z = X.z, lw = z <= 9 ? 0.7 : z <= 11 ? 1 : z <= 13 ? 1.6 : z <= 15 ? 2.6 : 3.6;
+  // na ortofotu (pestrý podklad) o něco silnější čáry než dřív na šedé mapě
+  const z = X.z, lw = z <= 9 ? 1.1 : z <= 11 ? 1.4 : z <= 13 ? 2 : z <= 15 ? 2.8 : 3.6;
   ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = lw;
   for (let b = nb - 1; b >= 0; b--) { ctx.strokeStyle = cont ? CONT_LUT[b] : PALETTE[b % PALETTE.length]; ctx.stroke(paths[b]); }
 }
@@ -798,8 +844,7 @@ function drawRoute(r) {
     if (!leg.line || leg.line.length < 2) continue;
     const ll = leg.line.map(([x, y]) => toWgs(x, y)), walk = !leg.route && leg.mode === "walk";
     ll.forEach(p => bounds.extend(p));
-    L.polyline(ll, { color: "#ffffff", weight: walk ? 6 : 9, opacity: 0.9, interactive: false }).addTo(routeLayer);
-    L.polyline(ll, { color: legColor(leg), weight: walk ? 4 : 6, opacity: 1, dashArray: walk ? "1 7" : null,
+    L.polyline(ll, { color: walk ? "#ffffff" : legColor(leg), weight: walk ? 5 : 6, opacity: 1, dashArray: walk ? "1 9" : null,
                      lineCap: "round", interactive: false }).addTo(routeLayer);
   }
   routePts.slice(0, -1).forEach((pt, j) => L.circleMarker(pt, { radius: 5, color: "#fff", weight: 2, fillColor: "#fb8c00", fillOpacity: 1 })
@@ -950,6 +995,9 @@ function swapPoints() {   // obrátit pořadí bodů: konec trasy se stane bodem
 }
 
 // ------------------------------------------------------------------ ovládání
+const PIN = L.icon({ iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",   // výchozí špendlík bez stínu
+                     iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+                     iconSize: [25, 41], iconAnchor: [12, 41] });
 function syncMarkers() {
   const multi = layers.length > 1;
   layers.forEach((ly, i) => {
@@ -966,7 +1014,7 @@ function syncMarkers() {
       ly.marker.on("click", () => activate(layers.indexOf(ly)));
     } else ly.marker.setLatLng(ly.origin);
     ly.marker.setIcon(multi ? L.divIcon({ className: "pin" + (i === active ? " on" : ""), html: LETTERS[i],
-                                          iconSize: [24, 24], iconAnchor: [12, 12] }) : new L.Icon.Default());
+                                          iconSize: [24, 24], iconAnchor: [12, 12] }) : PIN);
   });
 }
 
