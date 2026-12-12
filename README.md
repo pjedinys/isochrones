@@ -1,4 +1,4 @@
-# Izochrony ČR
+# Izochrony
 
 [![MHD z náměstí Míru v 8:00 a trasa na Dejvickou](docs/nahled.jpg)](https://pjedinys.github.io/isochrones/)
 
