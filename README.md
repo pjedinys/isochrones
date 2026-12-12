@@ -84,7 +84,13 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
 Workflow `.github/workflows/pages.yml` běží denně (jízdní řády PID platí jen ~2 týdny dopředu),
 při pushi do `main` a ručně. Grafy z OSM staví jednou týdně (nebo po změně kódu grafu) a drží je
 v cache. Pak stáhne jízdní řády, vyexportuje `site/`, ověří shodu enginu s Python referencí
-a nasadí. V repozitáři: *Settings → Pages → Source: GitHub Actions*.
+a nasadí (~15 min, z toho GitHub Pages ~15 s). Hotový web uloží do cache.
+
+Push, který mění jen aplikaci, engine, testy nebo dokumentaci (`web/`, `engine/`, `tests/`, `*.md`),
+jde rychlou cestou: hotový web z posledního plného sestavení, přepíše se v něm aplikace a engine
+(`export --app-only`), ověří se engine proti Python referenci a nasadí se (~1-2 min). Verze dat
+(`meta.built`) zůstane, prohlížeče tak data nestahují znovu. V repozitáři: *Settings → Pages →
+Source: GitHub Actions*.
 
 ## Jízdní řády pro celou ČR
 
