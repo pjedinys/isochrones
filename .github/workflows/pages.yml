@@ -32,6 +32,47 @@ jobs:
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # rozsah změn pushe (git diff před..po)
+
+      # Rychlá cesta: push, který mění jen aplikaci, engine, testy nebo dokumentaci (web/, engine/, tests/,
+      # *.md), nestaví data znovu. Vezme hotový web z posledního plného sestavení (cache), přepíše v něm
+      # aplikaci a engine, ověří engine proti Python referenci a nasadí (~1-2 min místo ~15). Denní běh,
+      # ruční spuštění a změny kódu, který staví data, jdou celou cestou a hotový web pak uloží do cache.
+      - name: Jen aplikace? (rozsah změn)
+        id: scope
+        run: |
+          app=false
+          before="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "push" ] && [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ] \
+             && files=$(git diff --name-only "$before" "${{ github.sha }}"); then
+            echo "$files"
+            if [ -n "$files" ] && ! echo "$files" | grep -qvE '^(web/|engine/|tests/|[^/]+\.md$)'; then app=true; fi
+          fi
+          echo "app_only=$app" >> "$GITHUB_OUTPUT"
+          echo "jen aplikace: $app"
+
+      - name: Hotový web z posledního plného sestavení (jen aplikace)
+        id: sitecache
+        if: steps.scope.outputs.app_only == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            site
+            data/gtfs/cz
+          key: site-${{ github.run_id }}
+          restore-keys: site-
+
+      - name: Rychlá cesta?
+        id: fast
+        run: |
+          if [ -n "${{ steps.sitecache.outputs.cache-matched-key }}" ] && [ -f site/data/meta.json ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+            echo "rychlá cesta: web z ${{ steps.sitecache.outputs.cache-matched-key }}, data z $(grep -o '"built": "[^"]*"' site/data/meta.json)"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "plné sestavení"
+          fi
 
       - uses: actions/setup-python@v5
         with:
@@ -50,15 +91,16 @@ jobs:
           echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
       # Cache se obnovují na začátku a ukládají hned po úspěšném stažení/sestavení, ne až na
-      # konci jobu – jinak by se při pozdější chybě zahodilo, co se už stáhlo.
+      # konci jobu - jinak by se při pozdější chybě zahodilo, co se už stáhlo.
       - name: Výškopis z cache
         id: dem
+        if: steps.fast.outputs.on != 'true'
         uses: actions/cache/restore@v4
         with:
           path: data/dem
           key: dem-dmr5g-10m-${{ hashFiles('izochrony/dem_blocks.json') }}
 
-      - name: Grafy z cache (i starší – použijí se, když OSM nepůjde stáhnout)
+      - name: Grafy z cache (i starší - použijí se, když OSM nepůjde stáhnout)
         id: graphs
         uses: actions/cache/restore@v4
         with:
@@ -68,7 +110,7 @@ jobs:
 
       - name: Výškopis (jen bez cache, ~250 bloků po 3 MB)
         id: dem_dl
-        if: steps.dem.outputs.cache-hit != 'true' && (steps.graphs.outputs.cache-hit != 'true' || inputs.rebuild_graphs)
+        if: steps.fast.outputs.on != 'true' && steps.dem.outputs.cache-hit != 'true' && (steps.graphs.outputs.cache-hit != 'true' || inputs.rebuild_graphs)
         run: python -m izochrony.dem
 
       - name: Uložit výškopis do cache
@@ -80,7 +122,7 @@ jobs:
 
       - name: OSM a grafy (jen bez přesné cache)
         id: build
-        if: steps.graphs.outputs.cache-hit != 'true' || inputs.rebuild_graphs
+        if: steps.fast.outputs.on != 'true' && (steps.graphs.outputs.cache-hit != 'true' || inputs.rebuild_graphs)
         continue-on-error: true
         run: |
           python -m izochrony download --what osm --force
@@ -97,13 +139,14 @@ jobs:
       - name: Kontrola grafů
         run: |
           if [ "${{ steps.build.outcome }}" = "failure" ]; then
-            echo "::warning::Stažení OSM nebo stavba grafů selhaly – použity poslední grafy z cache"
+            echo "::warning::Stažení OSM nebo stavba grafů selhaly - použity poslední grafy z cache"
           fi
           ls -la data/graph/cz/
           test -f data/graph/cz/walk.npz && test -f data/graph/cz/bike.npz && test -f data/graph/cz/car.npz
-          test -f data/graph/cz/pois.json.gz || echo "::warning::Chybí index míst (pois.json.gz) – hledání podle názvu nebude"
+          test -f data/graph/cz/pois.json.gz || echo "::warning::Chybí index míst (pois.json.gz) - hledání podle názvu nebude"
 
       - name: Data CIS JŘ z cache (stahují se jen změny)
+        if: steps.fast.outputs.on != 'true'
         uses: actions/cache/restore@v4
         with:
           path: data/raw/cisjr
@@ -115,42 +158,60 @@ jobs:
       # selže, použije se poslední úspěšný (jízdní řády v něm platí 3 týdny dopředu).
       - name: Celostátní jízdní řády (CIS JŘ)
         id: cisjr
+        if: steps.fast.outputs.on != 'true'
         continue-on-error: true
         run: |
           python -m izochrony.cisjr --out data/raw/CISJR_GTFS.zip
           cp data/raw/CISJR_GTFS.zip data/raw/cisjr/CISJR_GTFS.last_good.zip
 
-      - name: Výpadek CIS JŘ – poslední úspěšný převod
+      - name: Výpadek CIS JŘ - poslední úspěšný převod
         if: steps.cisjr.outcome == 'failure'
         run: |
           if [ -f data/raw/cisjr/CISJR_GTFS.last_good.zip ]; then
             cp data/raw/cisjr/CISJR_GTFS.last_good.zip data/raw/CISJR_GTFS.zip
-            echo "::warning::CIS JŘ se dnes nepodařilo stáhnout nebo převést – použit poslední úspěšný převod"
+            echo "::warning::CIS JŘ se dnes nepodařilo stáhnout nebo převést - použit poslední úspěšný převod"
           else
             rm -f data/raw/CISJR_GTFS.zip
-            echo "::warning::CIS JŘ se nepodařilo stáhnout ani není starší převod – MHD jen PID"
+            echo "::warning::CIS JŘ se nepodařilo stáhnout ani není starší převod - MHD jen PID"
           fi
 
       - name: Uložit data CIS JŘ do cache
-        if: hashFiles('data/raw/cisjr/**') != ''
+        if: steps.fast.outputs.on != 'true' && hashFiles('data/raw/cisjr/**') != ''
         uses: actions/cache/save@v4
         with:
           path: data/raw/cisjr
           key: cisjr-${{ github.run_id }}
 
       - name: Jízdní řády PID a sloučení
+        if: steps.fast.outputs.on != 'true'
         run: |
           rm -f data/raw/czech-republic-latest.osm.pbf
           python -m izochrony download --what gtfs --force
           python -m izochrony gtfs
 
       - name: Export statické stránky
+        if: steps.fast.outputs.on != 'true'
         run: |
           python -m izochrony export --region cz --out site
           du -sh site site/data/*
 
+      - name: Aplikace a engine do hotového webu (rychlá cesta)
+        if: steps.fast.outputs.on == 'true'
+        run: |
+          python -m izochrony export --region cz --out site --app-only
+          du -sh site
+
       - name: Engine = Python reference, jádro sítě = plný detail (engine/engine.js v Node)
         run: python -m pytest -q tests/test_js_engine.py tests/test_lod.py tests/test_reverse.py tests/test_routes.py
+
+      - name: Uložit hotový web do cache (pro rychlou cestu)
+        if: steps.fast.outputs.on != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            site
+            data/gtfs/cz
+          key: site-${{ github.run_id }}
 
       - uses: actions/upload-pages-artifact@v3
         with:
