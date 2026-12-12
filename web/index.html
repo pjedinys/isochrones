@@ -229,7 +229,7 @@
         <div class="seg seg3" id="dir">
           <button data-d="out" aria-pressed="true" title="Kam se z bodu dostanete (odjezd z bodu)">Odjezd</button>
           <button data-d="in" aria-pressed="false" title="Odkud se do bodu dostanete (příjezd do bodu)">Příjezd</button>
-          <button id="add-layer" class="addb" title="Další bod: jiné místo nebo jiný způsob dopravy; mapa ukáže místa dosažitelná aspoň z jednoho, nebo ze všech"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="add"/></svg>Přidat bod</button>
+          <button id="add-layer" class="addb" title="Další bod: jiné místo nebo jiný způsob dopravy - mapa ukáže místa dosažitelná aspoň z jednoho, nebo ze všech"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="add"/></svg>Přidat bod</button>
         </div>
         <span class="dt" id="dt">
           <button id="now" class="nowb" aria-pressed="true" title="Odjezd nebo příjezd teď">Teď</button>
@@ -251,10 +251,10 @@
         <input id="minutes" value="10, 20, 30">
       </div>
       <div id="layers" class="sect" hidden>   <!-- body dole: přidání bodu neposune ovládání nad nimi -->
-        <label>Body</label>
+        <label>V dosahu</label>
         <div class="seg" id="combine">   <!-- nad záložkami: přidání bodu ho neposune -->
-          <button data-op="any" aria-pressed="true" title="Ukázat místa, kam se dostanete aspoň jedním z výpočtů; barva podle nejrychlejšího">aspoň jedním</button>
-          <button data-op="all" aria-pressed="false" title="Ukázat místa, kam se dostanete všemi výpočty; barva podle nejpomalejšího">všemi zároveň</button>
+          <button data-op="any" aria-pressed="true" title="Místa v dosahu aspoň jednoho bodu - barva podle nejrychlejšího">aspoň jednoho</button>
+          <button data-op="all" aria-pressed="false" title="Místa v dosahu všech bodů najednou - barva podle nejpomalejšího">všech najednou</button>
         </div>
         <div class="tabs" id="layer-list"></div>
       </div>
@@ -807,12 +807,12 @@ function transitInfo(m) {
   const d = m.departures, every = m.step_min > 1 ? `po ${m.step_min} min` : "po minutě";
   const [w1, wN] = m.arrive ? ["Příjezd", "Příjezdy"] : ["Odjezd", "Odjezdy"];
   let s = d.length > 1 ? ` ${wN} ${d[0]}-${d[d.length - 1]} (${d.length}×, ${every})` : ` ${w1} ${d[0]}`;
-  s += `; zastávek v dosahu ${m.stops_reached.toLocaleString("cs-CZ")}.`;
+  s += ` - zastávek v dosahu ${m.stops_reached.toLocaleString("cs-CZ")}.`;
   if (m.access === "bike_train")
-    s += ` Kolem k ${m.access_stops.toLocaleString("cs-CZ")} zastávkám, dál jen vlakem s kolem a od vlaku kolem; mapa ukazuje i jízdu kolem rovnou.`;
+    s += ` Kolem k ${m.access_stops.toLocaleString("cs-CZ")} zastávkám, dál jen vlakem s kolem a od vlaku kolem - mapa ukazuje i jízdu kolem rovnou.`;
   if (m.access && m.access_stops_vehicle !== undefined)
     s += ` ${m.access === "bike" ? "Kolem" : "Autem"} k ${m.access_stops_vehicle.toLocaleString("cs-CZ")} ` +
-         `${m.access === "car" ? "stanicím metra a vlaku" : "zastávkám"}; mapa ukazuje i dosah ${m.access === "bike" ? "kolem" : "autem"} rovnou.`;
+         `${m.access === "car" ? "stanicím metra a vlaku" : "zastávkám"} - mapa ukazuje i dosah ${m.access === "bike" ? "kolem" : "autem"} rovnou.`;
   return s;
 }
 
@@ -868,7 +868,7 @@ function renderInfo(tm) {
     if (m.kb_loaded) more.push(`Staženo ${MB(m.kb_loaded)} MB dat za ${m.ms_load} ms (pak už z mezipaměti).`);
     if (m.mode === "transit" && m.departures) more.push(transitInfo(m).trim());
   }
-  if (m.lod) more.push(`Mimo okolí výchozího bodu jsou hlavní silnice; všechny ulice se ukážou při přiblížení (od zoomu ${m.lod.z}). Časy jsou přesné i tak.`);
+  if (m.lod) more.push(`Mimo okolí výchozího bodu jsou hlavní silnice - všechny ulice se ukážou při přiblížení (od zoomu ${m.lod.z}). Časy jsou přesné i tak.`);
   infoText = $("info").textContent = s;
   $("info").title = [s, ...more].join("\n");
   // varování nahoře u ovládání
@@ -1499,7 +1499,7 @@ async function init() {
   const g = meta.transit;
   if (g) { $("date").min = g.from; $("date").max = g.to; }
   syncNow();
-  $("built").textContent = `Data z ${meta.built.slice(0, 10)}` + (g ? `; jízdní řády (${g.area}) platné ${g.from} - ${g.to}.` : ".");
+  $("built").textContent = `Data z ${meta.built.slice(0, 10)}` + (g ? ` - jízdní řády (${g.area}) platné ${g.from} - ${g.to}.` : ".");
   layers = [newLayer()];
   if (applyHash(modes)) {   // odkaz se stavem
     if (timeNow) syncNow();
