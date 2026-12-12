@@ -1,4 +1,4 @@
-# Izochrony – engine: dokumentace
+# Izochrony - engine: dokumentace
 
 Obsah: [Architektura](#architektura) · [API](#api) · [Dotaz](#dotaz) ·
 [Výsledek izochrony](#výsledek-izochrony) · [Trasa](#trasa) · [Spojení výpočtů](#spojení-výpočtů) ·
@@ -46,7 +46,7 @@ import * as engine from "./engine/engine.js";
 | `route(query, target, opts) → Promise<RouteResult>` | Trasa z bodu dotazu do `target = [lat, lon]`. S `query.arrive` jde trasa z `target` do bodu dotazu s příjezdem v `query.depS`. Viz [Trasa](#trasa). `opts`: `onProgress`, `skipIf`. |
 | `combine(results, op) → Promise<IsochroneResult>` | Spojení výsledků `compute`: `"any"` = místa dosažitelná aspoň jedním (nejrychlejší čas), `"all"` = všemi zároveň (nejpomalejší čas). |
 | `prefetch(what, date) → Promise` | Načte data dopředu. `"transit"` znamená zastávky, jízdní řád dne a index pěší sítě, `"walk"`, `"bike"` nebo `"car"` index sítě. |
-| `warmup(query, {skipIf}) → Promise` | Zahřátí: malý výpočet (nanejvýš 10 min) na pozadí, výsledek se zahodí. Kód se zkompiluje a pole se alokují dřív, než přijde skutečný dotaz (první 2–3 výpočty MHD pak o 50–90 ms rychlejší). Bod volte tam, kde se nejspíš bude počítat: načte i data okolí. |
+| `warmup(query, {skipIf}) → Promise` | Zahřátí: malý výpočet (nanejvýš 10 min) na pozadí, výsledek se zahodí. Kód se zkompiluje a pole se alokují dřív, než přijde skutečný dotaz (první 2-3 výpočty MHD pak o 50-90 ms rychlejší). Bod volte tam, kde se nejspíš bude počítat: načte i data okolí. |
 | `transferables(result)` | Pole výsledku pro `postMessage(…, transfer)`: předají se bez kopírování. |
 | `toMerc(lon, lat) → [x, y]` | WGS84 → EPSG:3857 (metry). |
 | `Superseded` | Třída chyby pro výpočet přeskočený přes `skipIf`. |
@@ -82,7 +82,7 @@ Pro vlastního klienta, třeba v jiném frameworku. Každá zpráva nese `id`.
 
 | Zpráva → worker | Odpověď |
 |---|---|
-| `{ cmd: "configure", data }` | – |
+| `{ cmd: "configure", data }` | - |
 | `{ cmd: "meta", id }` | `{ id, result: Meta }` |
 | `{ cmd: "compute", id, q, channel, low, partial }` | `{ id, progress }`*, `{ id, partial }`* (jen s `partial: true`), pak `{ id, result }` |
 | `{ cmd: "route", id, q, target, channel, low }` | `{ id, progress }`*, `{ id, result }` |
@@ -97,17 +97,17 @@ Společný pro `compute` i `route`.
 
 | Pole | Typ | Výchozí | Popis |
 |---|---|---|---|
-| `lat`, `lon` | číslo | – | Bod (WGS84). U `arrive` je to cíl, do kterého se jede. |
-| `mode` | `"walk" \| "bike" \| "car" \| "transit"` | – | Způsob dopravy (dostupné módy jsou v `meta.modes`, MHD když je `meta.transit`). |
+| `lat`, `lon` | číslo | - | Bod (WGS84). U `arrive` je to cíl, do kterého se jede. |
+| `mode` | `"walk" \| "bike" \| "car" \| "transit"` | - | Způsob dopravy (dostupné módy jsou v `meta.modes`, MHD když je `meta.transit`). |
 | `minutes` | číslo | 30 | Časová mez. Výsledek obsahuje vše do ní, úseky přes mez jen zčásti. Čas uzlu je `uint16` v sekundách, takže nejvýš ~18 h. Rozumné meze jsou auto 5 h, kolo 3 h, pěšky a MHD 2 h. |
 | `arrive` | bool | `false` | „Do bodu“: časy z každého místa **do** bodu. U MHD s příjezdem nejpozději v `depS`. |
 | `view` | objekt \| `"all"` \| `null` | `null` | Úroveň detailu u auta a kola. Mimo okolí bodu se počítá nad **jádrem sítě** (hlavní silnice + přesné zkratky). Časy jsou stejné, ale vedlejší ulice ve výsledku nejsou. `{x0, y0, x1, y1, z}` (EPSG:3857 a zoom) dotáhne detail pro tento výřez od zoomu `meta.modes[m].core.detail_zoom`, `"all"` detail všude (víc dat, pomalejší). |
-| `probes` | `[[lat, lon], …]` | – | Kontrolní body. `meta.probes` pak obsahuje čas do nich v minutách (`Infinity` = nedosaženo). |
+| `probes` | `[[lat, lon], …]` | - | Kontrolní body. `meta.probes` pak obsahuje čas do nich v minutách (`Infinity` = nedosaženo). |
 | **MHD** | | | |
 | `date` | `"YYYY-MM-DD"` | první den dat | Den jízdního řádu (jeden z `meta.transit.dates`). |
 | `depS` | sekundy od půlnoci | 28 800 (8:00) | Začátek okna odjezdů. U `arrive` je to čas příjezdu. Noční spoje po půlnoci mají časy přes 86 400. |
 | `windowS` | sekundy | 600 | Okno odjezdů. Počítá se každá minuta okna (nejvýš 30 odjezdů, delší okno řidčeji). |
-| `percentile` | 1–100 | 50 | Který čas z odjezdů okna: 50 = medián, 100 = nejhorší, 1 = nejlepší. |
+| `percentile` | 1-100 | 50 | Který čas z odjezdů okna: 50 = medián, 100 = nejhorší, 1 = nejlepší. |
 | `access` | `"walk" \| "car" \| "bike" \| "bike_train"` | `"walk"` | Na zastávku: pěšky; autem ke stanicím metra a vlaku (P+R, +3 min parkování); kolem k libovolné zastávce (B+R, +1 min zamknout); s kolem ve vlaku (kolem k nádraží, jen vlaky, od vlaku kolem). U auta a kola obsahuje výsledek i jízdu vozidlem rovnou. |
 | `rounds` | číslo | 5 | Nejvýš jízd (5 = 4 přestupy). |
 | **Trasa** | | | |
@@ -121,7 +121,7 @@ Když cíl v `minutes` dosažitelný není, hledá se samostatně.
 
 ```js
 {
-  origin: [x, y],            // EPSG:3857, metry – výchozí bod (po případném přichycení k síti)
+  origin: [x, y],            // EPSG:3857, metry - výchozí bod (po případném přichycení k síti)
   budget: 1800,              // mez v sekundách
   a: { nx, ny, nt, ea, eb, ew, eh, ec },
   parts: [{ net: "car", nodes: 5120 }, { net: "walk", nodes: 30211 }],
@@ -151,7 +151,7 @@ for (let e = 0; e < ea.length; e++) {
 }
 ```
 
-**`meta`** – údaje o výpočtu:
+**`meta`** - údaje o výpočtu:
 
 | Pole | Význam |
 |---|---|
@@ -217,14 +217,14 @@ Postup: uzly všech výsledků se radixem seřadí podle (síť, x, y) a stejná
 (nejmenší čas každého výpočtu ve skupině = přesná shoda). Blízké uzly jiné sítě hledá hustá mřížka
 s buňkou ≥ R, v buňce seřazené podle času: hledání skončí u prvního uzlu, který ani s dolní mezí
 chůze do buňky nemůže zlepšit. Duplicitní úseky se poznají podle dvojice skupin konců (také radix).
-Proti hashovacím tabulkám (~50 MB náhodných přístupů) 1,5–2× rychlejší, výsledek stejný.
+Proti hashovacím tabulkám (~50 MB náhodných přístupů) 1,5-2× rychlejší, výsledek stejný.
 
 ## Modely rychlosti
 
 | Mód | Data | Model |
 |---|---|---|
 | pěšky | OSM + DMR 5G | 4,8 km/h po rovině, sklon podle Toblerovy funkce (−5 % nejrychleji, +10 % ≈ 3,4 km/h), schody 2,6 km/h, respektuje `access`/`foot` |
-| kolo | OSM + DMR 5G | 12–18 km/h po rovině podle typu cesty a povrchu; do kopce výkonový model (≥ 120 W: +5 % ≈ 8 km/h, +10 % ≈ 4,6 km/h, strměji tlačit 4 km/h), z kopce nejvýš 28 km/h (cesty 18); na chodníku bez povolení se kolo vede, schody se nese; jednosměrky s výjimkou pro cyklisty |
+| kolo | OSM + DMR 5G | 12-18 km/h po rovině podle typu cesty a povrchu; do kopce výkonový model (≥ 120 W: +5 % ≈ 8 km/h, +10 % ≈ 4,6 km/h, strměji tlačit 4 km/h), z kopce nejvýš 28 km/h (cesty 18); na chodníku bez povolení se kolo vede, schody se nese; jednosměrky s výjimkou pro cyklisty |
 | auto | OSM | `maxspeed` (nebo výchozí pro třídu silnice) × koeficient provozu (0,60 do 50 km/h, 0,75 do 90, 0,88 nad), +12 s na semafor, jednosměrky, zákazy odbočení (`type=restriction` přes uzel); na dálnici se nelze připojit z boku |
 | MHD | CIS JŘ (celá ČR) + GTFS PID + IDS JMK | range RAPTOR, max. 4 přestupy, docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
 
@@ -255,7 +255,7 @@ po obou stranách zvlášť), nahradí oba chodníky osa ulice s časem rychlej�
    **Range RAPTOR** (Delling a kol. 2012) projde všechny odjezdy okna jedním během od posledního
    k prvnímu. Mezi jízdami je nejvýš jeden pěší přestup, a to od příjezdu vozidlem, proto má zastávka
    zvlášť štítek „vozidlem“. **Pěší odchod od zastávek pro všechny odjezdy najednou**: štítek uzlu je
-   vektor časů po odjezdech. Uzel se znovu rozvine, jen když se některá složka zlepší (1,4–1,8× na uzel
+   vektor časů po odjezdech. Uzel se znovu rozvine, jen když se některá složka zlepší (1,4-1,8× na uzel
    místo K Dijkstrů), a rozvíjí jen zlepšené složky (bitová maska). Relaxaci vektoru dělá
    WebAssembly SIMD po 4 složkách (`egress.wat`, 273 B, vektory zarovnané na násobek 4); bez podpory
    SIMD totéž v JS (`globalThis.IZOCHRONY_NO_WASM = true` vynutí JS). Načítá se ve vlnách. „Do bodu“
@@ -265,7 +265,7 @@ po obou stranách zvlášť), nahradí oba chodníky osa ulice s časem rychlej�
    se vyberou různá spojení. Každé se pak složí zpětně z předchůdců po kolech (`raptorTrace`).
    Samostatné úseky dotahují dlaždice směrem k cíli s dolní mezí jako A*.
 7. **Bod mimo síť**: nejbližší uzel v libovolné vzdálenosti. Dlaždice se berou podle vzdálenosti
-   obálky a načtou se jen ty, kde může ležet bližší uzel (obvykle 1–2).
+   obálky a načtou se jen ty, kde může ležet bližší uzel (obvykle 1-2).
 
 ## Formáty dat
 
@@ -292,17 +292,17 @@ Hosting: libovolné statické soubory. `.gz` se servíruje jako binární soubor
 
 ## Výkon
 
-Výpočet s daty v paměti (Staroměstské nám., medián, Node 22 – prohlížeč je podobný) a objem stažený
+Výpočet s daty v paměti (Staroměstské nám., medián, Node 22 - prohlížeč je podobný) a objem stažený
 při prvním dotazu v oblasti:
 
 | | výpočet | stažení při prvním dotazu |
 |---|---:|---:|
-| pěšky 30 min | ~4 ms (při tažení značky stejně) | 0,3–0,7 MB |
-| kolo 30 min | ~13 ms | 0,8–2,4 MB |
-| auto 60 min | ~45 ms | 1,5–2,5 MB |
+| pěšky 30 min | ~4 ms (při tažení značky stejně) | 0,3-0,7 MB |
+| kolo 30 min | ~13 ms | 0,8-2,4 MB |
+| auto 60 min | ~45 ms | 1,5-2,5 MB |
 | auto 3 h (jádro sítě) | ~115 ms | až 8 MB |
-| MHD 60 min, 10 odjezdů | ~155–165 ms (RAPTOR ~20 ms, pěší odchod ~95 ms, výsledek ~30 ms); 1 odjezd ~90 ms | do 4,2 MB (jízdní řád dne 1,2 MB, zastávky 1,3 MB, zbytek pěší síť) |
-| MHD + auto (P+R) 60 min | ~220 ms | +2–8 MB |
+| MHD 60 min, 10 odjezdů | ~155-165 ms (RAPTOR ~20 ms, pěší odchod ~95 ms, výsledek ~30 ms); 1 odjezd ~90 ms | do 4,2 MB (jízdní řád dne 1,2 MB, zastávky 1,3 MB, zbytek pěší síť) |
+| MHD + auto (P+R) 60 min | ~220 ms | +2-8 MB |
 | porovnání MHD × MHD s P+R (2 workery) | pomalejší z obou výpočtů + spojení (před zrychlením MHD ~420 ms, jeden worker ~700 ms) | |
 | spojení MHD × MHD (480 tis. uzlů) | ~80 ms (dřív ~175 ms) | |
 | spojení MHD × MHD s P+R (670 tis. uzlů, různé sítě) | ~300 ms any / ~170 ms all (dřív ~460 / ~330 ms) | |
@@ -318,12 +318,12 @@ Co k tomu přispívá:
   zatímco se zbytek stahuje dál; MHD spočítá pěší odchod nad dlaždicemi, které už jsou. Pak výsledek
   po každé další vlně. Konečný výsledek je stejný a nezpomalí se (zbytek se stahuje souběžně). Se
   simulovanou sítí 300 ms na soubor: MHD první obraz za 1,6 s místo 2,9 s, auto 1,1 s místo 1,7 s.
-  Průběžné výsledky během samotného výpočtu (bez stahování, 15–160 ms) se nevyplatí.
+  Průběžné výsledky během samotného výpočtu (bez stahování, 15-160 ms) se nevyplatí.
 - **Jádro sítě** u auta a kola: velké dosahy bez stahování detailu.
 - **Range RAPTOR + vektorový odchod**: 10 odjezdů stojí ~1,3× co jeden.
 - **Fronta po kbelících 0,1 s** (Dial) místo binární haldy. Pěší odchod MHD počítá v celých
   desetinách sekundy, které jsou v datech přesně: −24 % pěšího odchodu. Izochrony po silnicích
-  zrychlily o 20–30 %. Uvnitř kbelíku je pořadí libovolné, takže je hledání label-correcting
+  zrychlily o 20-30 %. Uvnitř kbelíku je pořadí libovolné, takže je hledání label-correcting
   (zlepšený uzel se rozvine znovu) a výsledek zůstává přesný. Trasy se zastavením u cíle
   používají haldu, kde je potřeba přesné pořadí.
 - **Víc workerů** (`new IsochroneEngine({ workers: 2 })`): každý výpočet (kanál) má svůj worker,
@@ -343,7 +343,7 @@ Co k tomu přispívá:
   Dlaždice mají jeden tvar objektu.
 - **WebAssembly SIMD** v pěším odchodu MHD: −10 % celého výpočtu MHD (volání na každou hranu
   něco stojí; celý Dijkstra ve WebAssembly by potřeboval kopie dlaždic v jeho paměti).
-- **Zahřátí** (`warmup`): první 2–3 výpočty po načtení stránky jsou jinak o 50–90 ms pomalejší.
+- **Zahřátí** (`warmup`): první 2-3 výpočty po načtení stránky jsou jinak o 50-90 ms pomalejší.
 - **Fronta s kanály**: při tažení značky se počítá jen nejnovější poloha.
 - **Stahování**: nanejvýš 12 souběžně (GitHub Pages při větším návalu občas vrátí 503), přechodné
   chyby (5xx, 429, výpadek sítě) se zkusí znovu po 0,25 / 0,75 / 2,25 s.

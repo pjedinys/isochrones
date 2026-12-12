@@ -1,4 +1,4 @@
-/* Izochrony – engine ve Web Workeru (modul): new Worker("engine/worker.js", { type: "module" }).
+/* Izochrony - engine ve Web Workeru (modul): new Worker("engine/worker.js", { type: "module" }).
  *
  * Výpočty tak neblokují stránku. Obvykle se nepoužívá přímo, ale přes engine/client.js.
  * Data: složka ../data/ vedle složky engine/ (jako v site/), jiná adresa zprávou "configure".

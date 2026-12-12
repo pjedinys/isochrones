@@ -1,4 +1,4 @@
-/* Izochrony – klient pro hlavní vlákno stránky. Výpočty běží ve Web Workeru (engine/worker.js).
+/* Izochrony - klient pro hlavní vlákno stránky. Výpočty běží ve Web Workeru (engine/worker.js).
  *
  *   import { IsochroneEngine } from "./engine/client.js";
  *   const engine = new IsochroneEngine();                       // data: ../data/ vedle engine/
@@ -28,7 +28,7 @@ export class IsochroneEngine {
   _spawn() {
     const wi = this._ws.length, w = new Worker(this._url, { type: "module" });
     w.onmessage = (ev) => this._receive(ev.data);
-    w.onerror = (ev) => {   // worker se nespustil (chybná adresa, syntaxe) – odmítnout jeho dotazy
+    w.onerror = (ev) => {   // worker se nespustil (chybná adresa, syntaxe) - odmítnout jeho dotazy
       const err = new Error(ev.message || "Engine (Web Worker) se nepodařilo spustit");
       for (const [id, p] of this._pending) if (p.wi === wi) { p.reject(err); this._pending.delete(id); }
     };
@@ -75,7 +75,7 @@ export class IsochroneEngine {
   /** Obsah meta.json: módy, parametry, dny s jízdními řády. */
   meta() { return this._call(0, { cmd: "meta" }); }
 
-  /** Izochrona. channel: novější dotaz téhož kanálu starší (dosud nezačatý) přeskočí – Promise pak
+  /** Izochrona. channel: novější dotaz téhož kanálu starší (dosud nezačatý) přeskočí - Promise pak
    *  skončí chybou "superseded" (isSuperseded). low: přeskočí ho i jakýkoli novější dotaz téhož workeru.
    *  onPartial(výsledek): okolí bodu dřív, než se dotáhnou data pro celý dosah. */
   compute(query, { channel = "default", low = false, onProgress, onPartial } = {}) {

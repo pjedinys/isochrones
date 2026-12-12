@@ -1,4 +1,4 @@
-/* Izochrony – výpočetní engine (ES modul, bez závislostí).
+/* Izochrony - výpočetní engine (ES modul, bez závislostí).
  *
  * Izochrony (kam se z bodu dostanete za čas, i „odkud do bodu“), trasy a navigace pěšky, na kole,
  * autem a MHD (range RAPTOR) nad dlaždicovými daty, která připraví `python -m izochrony export`.
@@ -7,7 +7,7 @@
  * popis dotazů, výsledků a formátů dat je v engine/DOCS.md.
  *
  * Algoritmy jsou přepisem Python verze (izochrony/graph.py, raptor.py, transit.py,
- * isochrone.py: _emit_edges) – ta slouží jako reference v testech shody (tests/).
+ * isochrone.py: _emit_edges) - ta slouží jako reference v testech shody (tests/).
  */
 
 const R = 6378137;
@@ -37,7 +37,7 @@ async function loadMeta() {
   }
   return META;
 }
-// Stahování: nanejvýš 12 souběžně (víc najednou GitHub Pages občas odmítne – 503) a přechodné chyby
+// Stahování: nanejvýš 12 souběžně (víc najednou GitHub Pages občas odmítne - 503) a přechodné chyby
 // (5xx, 429, výpadek sítě) se zkusí znovu po 0,25 / 0,75 / 2,25 s; 404 apod. se opakováním nespraví.
 const NET_MAX = 12, netWait = [];
 let netActive = 0;
@@ -74,7 +74,7 @@ class Reader {
   constructor(buf, magic) {
     this.buf = buf; this.dv = new DataView(buf); this.off = 4;
     const m = String.fromCharCode(...new Uint8Array(buf, 0, 4));
-    if (m !== magic) throw new Error(`Špatný formát dat (${m}, čekáno ${magic}) – obnovte stránku`);
+    if (m !== magic) throw new Error(`Špatný formát dat (${m}, čekáno ${magic}) - obnovte stránku`);
   }
   u32() { const v = this.dv.getUint32(this.off, true); this.off += 4; return v; }
   arr(T, n) {   // každé pole je zarovnané na 4 B (izochrony/export.py: _pad)
@@ -169,7 +169,7 @@ class Buckets {
     return this.val[i];
   }
   // přesný klíč (sekundy, float) v kbelíku po 0,1 s: uvnitř kbelíku libovolné pořadí, takže Dijkstra
-  // je label-correcting (zlepšený uzel se rozvine znovu) – výsledek přesný, pořadí přibližné
+  // je label-correcting (zlepšený uzel se rozvine znovu) - výsledek přesný, pořadí přibližné
   pushF(t, v) {
     if (!this.fk || this.fk.length < this.val.length) { const f = new Float64Array(this.val.length); if (this.fk) f.set(this.fk); this.fk = f; }
     const before = this.used, fr = this.free;
@@ -325,7 +325,7 @@ function revOf(M, O) {
 }
 
 // dlaždice uzlu (poslední dlaždice se začátkem <= uzel): tabulka po 1024 uzlech dá dlaždici prvního
-// uzlu bloku, pak nanejvýš pár kroků dopředu (volá se na každý uzel – binární hledání bylo znát)
+// uzlu bloku, pak nanejvýš pár kroků dopředu (volá se na každý uzel - binární hledání bylo znát)
 const TOB_SH = 10;
 function tileTable(M) {
   const s = M.starts, nb = (M.n >>> TOB_SH) + 1, tb = new Int32Array(nb);
@@ -379,7 +379,7 @@ function tilesNear(M, cx, cy, r) {   // dlaždice, jejichž obálka je do r od b
 }
 
 // stabilní řazení permutace idx podle key[idx[i]] (nezáporné < 2^bits), LSD radix po 11 bitech; vrací
-// seřazené pole – idx, nebo tmp (podle počtu průchodů)
+// seřazené pole - idx, nebo tmp (podle počtu průchodů)
 const RADIX_CNT = new Int32Array(2048);
 function radixBy(idx, key, bits, tmp) {
   let a = idx, b = tmp;
@@ -455,7 +455,7 @@ function adjOf(M, u, useCore, out, rev = false) {
 // M.dist je float32: do haldy se musí dávat už zaokrouhlený čas (Math.fround), jinak
 // by uzel, jehož čas se uložením zaokrouhlil dolů, vypadal po vyjmutí jako zastaralý
 // a nikdy by se nerozvinul. Kde je jen jádro, jdou hrany z něj: časy do uzlů jádra jsou přesné.
-// rev: po obrácených hranách; pred: pole předchůdců (trasy); stop: Set cílových uzlů – po jejich
+// rev: po obrácených hranách; pred: pole předchůdců (trasy); stop: Set cílových uzlů - po jejich
 // usazení se skončí
 function dijkstra(M, srcNodes, srcTimes, limit, useCore = false, rev = false, pred = null, stop = null) {
   if (!stop && limit * 10 < (1 << 18) - 70000) return dijkstraB(M, srcNodes, srcTimes, limit, useCore, rev, pred);
@@ -578,7 +578,7 @@ function originSources(M, mx, my, lat) {
 }
 
 // Nejbližší uzel sítě v libovolné vzdálenosti: dlaždice podle vzdálenosti obálky od bodu, načtou se jen
-// ty, kde může ležet bližší uzel než dosud nalezený (obvykle 1–2). Vrací vzdálenost v metrech.
+// ty, kde může ležet bližší uzel než dosud nalezený (obvykle 1-2). Vrací vzdálenost v metrech.
 async function ensureNearest(M, mx, my, lat) {
   const order = M.index.map((t, i) => [Math.hypot(Math.max(t[2] - mx, 0, mx - t[4]), Math.max(t[3] - my, 0, my - t[5])), i])
     .sort((a, b) => a[0] - b[0]);
@@ -610,7 +610,7 @@ async function snapFar(M, mx, my, lat) {
 const toLonLat = (x, y) => [x / 6378137 * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) * 180 / Math.PI];
 
 // ---------------------------------------------------------------- výstup pro kreslení
-// Port izochrony/isochrone.py: _emit_edges – každý úsek jednou, od dřív dosaženého konce.
+// Port izochrony/isochrone.py: _emit_edges - každý úsek jednou, od dřív dosaženého konce.
 // Kde je jen jádro, kreslí se jeho přímé hrany (silnice), zkratky ne. ec[e] = 1, když úsek
 // patří mezi hlavní silnice (kreslí se i v malém měřítku), jinak 0.
 function buildResult(M, visited, budget, ox, oy, lat, useCore = false) {
@@ -672,7 +672,7 @@ function buildResult(M, visited, budget, ox, oy, lat, useCore = false) {
         const f = isC ? ef[e] : cls ? cls[e] : -1;
         EC0[m] = f < 0 || !drawBit || (f & drawBit) ? 1 : 0;
         if (pv >= 0) { EB0[m++] = pv; continue; }
-        // vzdálený konec (souřadnice z dlaždice, nebo z tabulky cílů mimo dlaždici – sousední
+        // vzdálený konec (souřadnice z dlaždice, nebo z tabulky cílů mimo dlaždici - sousední
         // dlaždice nemusí být načtená)
         let j = slotOf[v];
         if (j <= -2) j = nR - 2 - j;
@@ -878,7 +878,7 @@ function reverseStops(S) {
 }
 
 // port izochrony/raptor.py: _earliest_trip; lim = hledat jen spoje před lim (dřívější než ten,
-// kterým se už jede – pozdější by se stejně nevzal), -1 = žádný
+// kterým se už jede - pozdější by se stejně nevzal), -1 = žádný
 function earliestTrip(tt, p, pos, ready, lim = -1) {
   const lo = tt.patTripPtr[p], hi = lim >= 0 ? lim : tt.patTripPtr[p + 1];
   let a = lo, b = hi;
@@ -896,7 +896,7 @@ function departureTimes(depS, windowS) {
   return Array.from({ length: Math.ceil(windowS / step) }, (_, i) => depS + i * step);
 }
 
-// Range RAPTOR – port izochrony/raptor.py: rraptor (popis tam). Odjezdy od posledního
+// Range RAPTOR - port izochrony/raptor.py: rraptor (popis tam). Odjezdy od posledního
 // k prvnímu, štítky kol zůstávají. Vrací rel[i * n + s] = příjezd aspoň jednou jízdou − deps[i]
 // (INF32 = nedosaženo, nebo pěšky dřív) a seznam zastávek, které někdy dostaly štítek.
 function rraptor(tt, S, deps, budget, accStops, accTimes, R, allow = null) {   // allow[p]: vzor smí (kolo jen vlak)
@@ -1015,7 +1015,7 @@ function kth(a, o, K, k) {
 // Odchod od zastávek pro všechny odjezdy jedním průchodem: štítek uzlu je vektor K časů
 // (po odjezdech). Hrany chůze jsou na čase nezávislé, takže každá složka je obyčejná
 // nejkratší cesta; uzel se rozvine podle nejmenší složky, která se od posledního
-// rozvinutí zlepšila, a při každém zlepšení se zařadí znovu (label-correcting) –
+// rozvinutí zlepšila, a při každém zlepšení se zařadí znovu (label-correcting) -
 // výsledek je přesně jako K samostatných Dijkstrů, ale halda se projde jen jednou.
 // egressCore vrací navštívené uzly a jejich vektory časů; egressFinish z nich udělá percentil.
 const NO_D = 0x3fffffff;   // nedosaženo (desetiny sekundy)
@@ -1036,7 +1036,7 @@ function egWasmModule() {
 }
 // Pole odchodu se drží mezi výpočty (W.egBuf): až ~20 MB na výpočet by jinak zaměstnalo úklid paměti;
 // po výpočtu se vrátí do výchozího stavu jen použitá část (egressVector). Zvětšují se jen mimo vnitřní
-// smyčku – pole v lokálních proměnných (ne v uzávěru) drží V8 v registrech. Vektor uzlu má KP složek
+// smyčku - pole v lokálních proměnných (ne v uzávěru) drží V8 v registrech. Vektor uzlu má KP složek
 // (s WebAssembly K zaokrouhleno nahoru na násobek 4, výplň NO_D se nikdy nezlepší).
 function egBuffers(W, K) {
   let buf = W.egBuf && W.egBuf.K === K ? W.egBuf : null;
@@ -1157,7 +1157,7 @@ function egressCore(W, sources, K, budget, rev = false) {
 }
 
 // v W.dist nechá zvolený percentil přes odjezdy, ve W.egressMin nejlepší odjezd (pro hranici
-// načtené oblasti – kterýkoli odjezd může dojít nejdál); vrací navštívené uzly
+// načtené oblasti - kterýkoli odjezd může dojít nejdál); vrací navštívené uzly
 function egressFinish(W, vis, vals, K, KP, budget, kk) {   // vals v desetinách sekundy, vektor po KP
   const dist = W.dist, mins = new Float32Array(vis.length), L = kk + 1, tmp = new Int32Array(L);
   for (let i = 0; i < vis.length; i++) {
@@ -1178,7 +1178,7 @@ function egressFinish(W, vis, vals, K, KP, budget, kk) {   // vals v desetinách
 }
 
 // Odchod pro všechny odjezdy jedním průchodem. (Rozdělení odjezdů mezi pomocné workery bylo změřeno:
-// bez zrychlení – každý musí projít celé dosažené okolí a přesun vektorů a spojení sní zbytek.)
+// bez zrychlení - každý musí projít celé dosažené okolí a přesun vektorů a spojení sní zbytek.)
 async function egressVector(W, sources, K, budget, kk, rev) {
   const r = egressCore(W, sources, K, budget, rev);
   const out = egressFinish(W, r.vis, r.vals, K, r.KP, budget, kk);
@@ -1217,7 +1217,7 @@ async function transitTimes(W, srcN, srcT, mx, my, lat, depS, budget, windowS, p
   let waves = 0, nSources = 0;
   for (const E of egresses) {
     // nejdřív dlaždice v dosahu při rovinné rychlosti od dosažených zastávek, pak ve vlnách jen to,
-    // kam se z hranice načtené oblasti ještě dá dostat (frontierTiles – přesné jako u auta)
+    // kam se z hranice načtené oblasti ještě dá dostat (frontierTiles - přesné jako u auta)
     const need = new Set(), v = Math.min(E.M.vmax, FIRST_WAVE_V[E.M.mode] || E.M.vmax), pad = 200;
     for (const s of seen) {
       let best = INF;
@@ -1287,7 +1287,7 @@ async function transitTimes(W, srcN, srcT, mx, my, lat, depS, budget, windowS, p
 }
 
 // ---------------------------------------------------------------- trasy
-// Nejkratší cesta z výchozího bodu do bodu (tx, ty) po síti M (rev: z bodu do výchozího – směr
+// Nejkratší cesta z výchozího bodu do bodu (tx, ty) po síti M (rev: z bodu do výchozího - směr
 // "do bodu"). Používá dlaždice načtené výpočtem izochrony; zkratky jádra na cestě se rozbalí
 // dotažením detailu jejich dlaždic a novým výpočtem (cesta pak vede po skutečných ulicích).
 // Dlaždice, přes které může vést cesta do cíle kratší než ub: dolní mez = čas na hranici načtené
@@ -1323,7 +1323,7 @@ function goalTiles(M, visited, ub, sc, core, rev, tx, ty) {
 
 const NAV_LIMIT = { walk: 4 * 3600, bike: 6 * 3600, car: 8 * 3600, transit: 4 * 3600 };
 
-// standalone: hledání nezávislé na izochroně (navigace) – dlaždice se dotahují směrem k cíli
+// standalone: hledání nezávislé na izochroně (navigace) - dlaždice se dotahují směrem k cíli
 async function routeRoad(M, mx, my, lat, tx, ty, limit, rev, standalone = false) {
   const sc = scaleAt(lat), pad = (META.params.snap_max_m + 200) * sc, useCore = !!M.core;
   await ensureTiles(M, [...tilesNear(M, mx, my, pad), ...tilesNear(M, tx, ty, pad)]);
@@ -1393,7 +1393,7 @@ async function routeImpl(q, target, say) {
 }
 const UNREACHED = /nedostanete/;
 
-// RAPTOR pro jeden odjezd s předchůdci – stejná pravidla jako rraptor (štítek "vůbec" a "vozidlem",
+// RAPTOR pro jeden odjezd s předchůdci - stejná pravidla jako rraptor (štítek "vůbec" a "vozidlem",
 // pěší přestup od příjezdu vozidlem, příjezd horší než docházka se zahodí). Štítky jsou po kolech:
 // jízda v kole r nastoupila ze štítku nástupní zastávky v kole r-1, takže cesta jde složit zpětně.
 // how: 1 docházka, 2 jízda, 3 pěší přestup, 4 beze změny od minulého kola.
@@ -1490,7 +1490,7 @@ function traceLegs(tr, tt, s, r) {
   return null;
 }
 
-// cesta po síti M z uzlu u po předchůdcích (pred) – souřadnice uzlů
+// cesta po síti M z uzlu u po předchůdcích (pred) - souřadnice uzlů
 function predLine(M, pred, u) {
   const out = [];
   for (let g = 0; u >= 0 && g < 200000; u = pred[u], g++) { const xy = xyOf(M, u); if (xy) out.push(xy); }
@@ -1502,7 +1502,7 @@ const RIDE_LABEL = { 0: "tram", 1: "metro", 2: "vlak", 3: "bus", 4: "loď", 6: "
 // Trasy MHD (i s kolem/autem k zastávce, kolem ve vlaku), oběma směry. Cesta jde ze startu do konce:
 // z bodu = z výchozího bodu do kliknutého, do bodu = z kliknutého do výchozího (příjezd do q.depS).
 // U startu: dopředný Dijkstra (pěšky; s autem/kolem i jím, kolo ve vlaku jen kolem), u konce: obrácený
-// Dijkstra z konce (pěšky, kolo ve vlaku kolem) – časy start -> zastávka a zastávka -> konec i s cestami.
+// Dijkstra z konce (pěšky, kolo ve vlaku kolem) - časy start -> zastávka a zastávka -> konec i s cestami.
 // RAPTOR jede dopředu (odjezdy od q.depS), nebo nad obráceným jízdním řádem (příjezdy do q.depS);
 // nabídne se až 5 různých spojení v hodině (jako výpis spojů), u každého úseky s linkami a časy.
 const OPTION_WINDOW = 3600, OPTION_MAX = 5;
@@ -1585,7 +1585,7 @@ async function routeTransit(q, mx, my, tx, ty, budget, rev, say, standalone = fa
       const leave = rev ? -t0 - direct : t0;
       options.push({ depart: leave, arrive: leave + direct, total: T, legs: [{ mode: directHow === 2 ? vm : "walk", dur: direct, t0: leave,
                      line: [[sx, sy], ...predLine(M, pred, directEnd).reverse(), [ex, ey]] }] });
-      break;   // rovnou je to vždycky stejně – další spojení by byla horší
+      break;   // rovnou je to vždycky stejně - další spojení by byla horší
     }
     const tr = raptorTrace(tt, SS, t0, budget, acc, R, allow);
     let sEnd = -1, bestT = INF;
@@ -1750,7 +1750,7 @@ function combineResults(rs, op) {
           if (d2c > G.R2) continue;   // buňka celá dál než R
           const lb = Math.sqrt(d2c) * cost;   // dolní mez chůze do buňky
           for (let q = G.head[gy * G.nx + gx]; q >= 0; q = gNext[q]) {
-            if (Tn[q] + lb >= best) break;   // dál jen pozdější uzly – nezlepší
+            if (Tn[q] + lb >= best) break;   // dál jen pozdější uzly - nezlepší
             const ex = X[q] - x, ez = Y[q] - y, d2 = ex * ex + ez * ez;
             if (d2 <= G.R2) {
               const t = Tn[q] + Math.sqrt(d2) * cost;
@@ -1831,7 +1831,7 @@ function combineResults(rs, op) {
 // dlaždici). Dolní mez času do dlaždice = čas na konci úseku + vzdálenost k obálce / vmax.
 // Na nejkratší cestě k libovolnému nenačtenému uzlu je první výstup z načtené oblasti
 // spočítaný přesně (celá předchozí cesta je načtená), takže dokud se něco přidává,
-// výsledek není hotový – a když se nic nepřidá, je přesný. S jádrem (useCore) stačí, když je
+// výsledek není hotový - a když se nic nepřidá, je přesný. S jádrem (useCore) stačí, když je
 // dlaždice načtená aspoň v jádru.
 function frontierTiles(M, visited, budget, sc, useCore = false, rev = false) {
   const dist = M.dist, fx = [], fy = [], ft = [], core = useCore && !!M.core, adj = [null, 0, 0];
@@ -1878,7 +1878,7 @@ const FIRST_WAVE_V = { car: 16, bike: 5.1, walk: 1.4 };   // m/s (kolo a chůze:
 const MAX_DETAIL_TILES = 48;   // detail najednou pro výřez mapy
 
 // Dosah jedním způsobem po síti M (časy zůstanou v M.dist). Dlaždice se načítají ve vlnách,
-// dokud z hranice načtené oblasti ještě jde něco stihnout (frontierTiles – výsledek je přesný).
+// dokud z hranice načtené oblasti ještě jde něco stihnout (frontierTiles - výsledek je přesný).
 // Síť s jádrem (useCore): detail jen u výchozího bodu a pro dosažené dlaždice ve výřezu mapy
 // (view = {x0, y0, x1, y1, z} v EPSG:3857, od zoomu coreCfg.detail_zoom; "all" = všude), jinde jádro.
 // Průběžné výsledky při stahování: když chybí aspoň tolik dlaždic, spočítá se nejdřív okolí z toho, co je
@@ -1987,7 +1987,7 @@ async function computeImpl(q, say, onPartial) {
   let visited, tRoute = 0, nTiles = 0, direct = null, core = false, G = M;
   if (q.mode === "transit") {
     // MHD. Z bodu: k zastávce pěšky, kolem/autem (přímý dosah vozidlem se kreslí taky), nebo kolem do
-    // vlaku (jen vlaky, od vlaku kolem). Do bodu: totéž obráceně – od poslední zastávky pěšky (u kola ve
+    // vlaku (jen vlaky, od vlaku kolem). Do bodu: totéž obráceně - od poslední zastávky pěšky (u kola ve
     // vlaku kolem) do bodu, k první zastávce pěšky a/nebo autem/kolem (i rovnou do bodu).
     const S = await getStops(), tt = await getTT(q.date), bt = q.access === "bike_train";
     const vm = bt ? "bike" : access, A = vm ? await getMode(vm) : null;
@@ -2098,12 +2098,12 @@ async function normalize(q) {
   if (out.mode === "transit") {
     if (out.date === undefined) out.date = META.transit.dates[0];
     if (out.depS === undefined) out.depS = 8 * 3600;
-    if (!META.transit.dates.includes(out.date)) throw new Error(`Jízdní řád pro ${out.date} není (data: ${META.transit.from} – ${META.transit.to})`);
+    if (!META.transit.dates.includes(out.date)) throw new Error(`Jízdní řád pro ${out.date} není (data: ${META.transit.from} - ${META.transit.to})`);
   }
   return out;
 }
 
-/** Nastaví zdroj dat – před prvním výpočtem. data: adresa složky s meta.json (končí "/"),
+/** Nastaví zdroj dat - před prvním výpočtem. data: adresa složky s meta.json (končí "/"),
  *  fetch: vlastní funkce místo globálního fetch (Node, testy, jiné úložiště). */
 export function configure({ data, fetch: fetchFn } = {}) {
   if (META && data !== undefined && String(data) !== BASE) throw new Error("configure(): data už jsou načtená z jiné adresy");
@@ -2138,7 +2138,7 @@ export async function prefetch(what = "transit", date = null) {
 }
 
 /** Zahřátí: malý výpočet (nanejvýš 10 min) na pozadí, výsledek se zahodí. Kód se zkompiluje a pole
- *  se alokují dřív, než přijde skutečný dotaz – první 2–3 výpočty po načtení jsou pak o 50–90 ms
+ *  se alokují dřív, než přijde skutečný dotaz - první 2-3 výpočty po načtení jsou pak o 50-90 ms
  *  rychlejší. Bod volte tam, kde se nejspíš bude počítat (střed mapy): načte i data okolí. */
 export function warmup(query, { skipIf = null } = {}) {
   return serial(async () => {
@@ -2153,5 +2153,5 @@ export const transferables = (r) => ["nx", "ny", "nt", "ea", "eb", "ew", "eh", "
 
 export { loadMeta, toMerc };
 
-/** Vnitřní funkce pro testy a pokusy – nejsou stabilní API. */
+/** Vnitřní funkce pro testy a pokusy - nejsou stabilní API. */
 export const internals = { getMode, getStops, getTT, getNames, dijkstra, resetDist, originSources, nearest, scaleAt };

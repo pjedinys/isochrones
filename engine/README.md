@@ -1,4 +1,4 @@
-# Izochrony – engine
+# Izochrony - engine
 
 Výpočetní jádro pro dostupnost v ČR: **izochrony** (kam se z bodu dostanete za daný čas, i obráceně
 „odkud se do bodu dostanete“), **trasy** a **navigace přes zastávky** pěšky, na kole, autem a MHD.
@@ -27,7 +27,7 @@ která stačí vystavit na libovolném webovém hostingu. Server ani databáze n
 
 Data vyrábí Python balíček `izochrony/` v kořeni repozitáře (`python -m izochrony …`, viz níže).
 
-## Rychlý start – prohlížeč
+## Rychlý start - prohlížeč
 
 Engine a data musí ležet vedle sebe: `engine/*.js` a `data/` (jako ve složce `site/` po exportu).
 
@@ -59,7 +59,7 @@ Data jinde (jiný server, CDN): `new IsochroneEngine({ data: "https://example.or
 Server musí povolit CORS. GitHub Pages to dělá, takže jde použít i data veřejné aplikace na
 `https://serviceviagem.github.io/izochrony/data/`. Ta se ale každý den přestavují a formát se může změnit.
 
-## Rychlý start – Node
+## Rychlý start - Node
 
 ```js
 import { readFile } from "node:fs/promises";

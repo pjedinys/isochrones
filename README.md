@@ -12,7 +12,7 @@ není potřeba. **Živě:** https://serviceviagem.github.io/izochrony/
 | `izochrony/` | Python: stavba dat pro engine (grafy z OSM, výškopis, jízdní řády, export) a referenční implementace pro testy |
 | `web/` | Aplikace: mapa a panel (`index.html`), service worker s mezipamětí dat (`sw.js`) |
 | `tests/` | Testy (pytest, engine v Node proti Python referenci) |
-| `site/` | Výstup `export`: aplikace + `engine/` + `data/` – to, co se nasazuje |
+| `site/` | Výstup `export`: aplikace + `engine/` + `data/` - to, co se nasazuje |
 
 ## Spuštění
 
@@ -59,7 +59,7 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
 - **Klik na čáry dosahu** = trasa sem (kurzor nad nimi ukazuje), **klik jinam** = nový výchozí bod
   (stará trasa zmizí). Cíl i zastávky trasy jdou táhnout, trasa se přepočítává živě. Při tažení
   výchozího bodu aplikace měří délku kroku (výpočet + kreslení) pro dané nastavení a počítá, jen když se
-  ukazatel za dobu kroku posune nanejvýš o ~40 px – jinak by výsledek byl zastaralý dřív, než se ukáže,
+  ukazatel za dobu kroku posune nanejvýš o ~40 px - jinak by výsledek byl zastaralý dřív, než se ukáže,
   a spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví (pěšky s krokem ~5 ms se počítá každý
   pohyb, MHD s ~100 ms čeká). Další krok běží hned během kreslení předchozího. U MHD se při tažení počítá
   jen jeden odjezd, plně po puštění. Cíl
@@ -100,9 +100,9 @@ převodu JrUtil, vlakové stanice z OSM.
 |---|---:|---:|---:|---:|
 | Muzeum | 16 | 8 | 8 | 13 |
 | Hlavní nádraží | 17 | 9 | 7 | 17 (pěšky je rychlejší) |
-| Letiště | – | 55 | 34 | 41 |
-| Zličín | – | 44 | 26 | 36 |
-| Černý Most | – | 47 | 27 | 34 |
+| Letiště | - | 55 | 34 | 41 |
+| Zličín | - | 44 | 26 | 36 |
+| Černý Most | - | 47 | 27 | 34 |
 
 ## Omezení a další kroky
 
@@ -112,5 +112,5 @@ Python část, `izochrony/polygons.py`). Popisky podkladu se načítají přímo
 chybí.
 
 Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID a KORDIS JMK (otevřená data)
-a Ministerstvo dopravy – CIS JŘ (ftp.cisjr.cz), výškopis © ČÚZK (DMR 5G), ortofoto a popisky
+a Ministerstvo dopravy - CIS JŘ (ftp.cisjr.cz), výškopis © ČÚZK (DMR 5G), ortofoto a popisky
 © ČÚZK (Geonames, RÚIAN).

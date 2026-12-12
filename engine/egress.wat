@@ -7,7 +7,7 @@
 ;; nejmenší zlepšenou hodnotu zapíše na adresu 0 (0x3fffffff, když se nic nezlepšilo).
 ;;
 ;; Přeložení (wabt, SIMD je v něm výchozí): wat2wasm egress.wat -o egress.wasm; engine.js nese výsledek jako
-;; base64 v EG_WASM (273 B). Bez SIMD počítá engine totéž v JS – tests/test_js_engine.py: test_wasm_egress_matches_js.
+;; base64 v EG_WASM (273 B). Bez SIMD počítá engine totéž v JS - tests/test_js_engine.py: test_wasm_egress_matches_js.
 (module
   (memory (export "mem") 1)
   (func (export "relax") (param $b i32) (param $vb i32) (param $w i32) (param $B i32) (param $nc i32) (result i32)

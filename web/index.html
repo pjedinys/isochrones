@@ -29,10 +29,8 @@
   #panel.folded .body { display: none; }
   .head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
   h1 { font-size: 16px; margin: 0; flex: 1; }
-  .pill { display: inline-flex; align-items: center; gap: 3px; padding: 4px 12px 4px 7px; border: 1px solid var(--line); border-radius: 16px;
-    background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .pill svg { width: 18px; height: 18px; fill: currentColor; }
-  .pill:hover, .rbtn:hover, .tab:hover { background: var(--bg); }
+  .rbtn:hover, .tab:hover { background: var(--bg); }
+  .seg .addb:not(:disabled):hover { background: var(--accent-soft); }
   .icon { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; width: 30px; height: 30px; border-radius: 50%; }
   .icon:hover { background: var(--bg); }
   label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
@@ -80,7 +78,7 @@
   .when .dt { display: flex; gap: 6px; margin-top: 6px; }
   .when .dt input { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
   .when .dt input[type="time"] { cursor: pointer; }
-  .nowb { flex: none; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+  .nowb { flex: none; width: 48px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);   /* pevná šířka: tučné „Teď“ nic neposune */
     color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   .nowb[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .when select { width: auto; flex: none; border-radius: 16px; padding: 5px 8px; font-size: 13px; font-weight: 600;
@@ -98,6 +96,10 @@
   .seg button { padding: 6px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
     color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   .seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .seg3 { grid-template-columns: 1fr 1fr 1fr; }   /* Odjezd | Příjezd | + Přidat bod */
+  .seg .addb { display: inline-flex; align-items: center; justify-content: center; gap: 2px; color: var(--accent); }
+  .seg .addb svg { width: 16px; height: 16px; fill: currentColor; }
+  .seg .addb:disabled { opacity: .4; cursor: default; }
   .sect { margin-top: 10px; padding-top: 4px; }
   #route[hidden] + .sect { margin-top: 0; padding-top: 0; }   /* bez trasy bez mezery navíc */
   .grad { height: 10px; border-radius: 5px; margin-top: 4px; }
@@ -205,7 +207,6 @@
     <div class="top">
       <div class="head">
         <h1>Izochrony</h1>
-        <button id="add-layer" class="pill" title="Další výpočet přes tento – jiné místo nebo jiný způsob dopravy"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="add"/></svg>Porovnat</button>
         <button id="fold" class="icon" title="Sbalit panel" aria-expanded="true">▲</button>
       </div>
       <div id="layers" hidden>
@@ -235,14 +236,15 @@
         <button id="swap" class="link swapl" title="Prohodit začátek a konec"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="swap"/></svg>Prohodit</button>
       </div>
       <div class="when">
-        <div class="seg" id="dir">
+        <div class="seg seg3" id="dir">
           <button data-d="out" aria-pressed="true" title="Kam se z bodu dostanete (odjezd z bodu)">Odjezd</button>
           <button data-d="in" aria-pressed="false" title="Odkud se do bodu dostanete (příjezd do bodu)">Příjezd</button>
+          <button id="add-layer" class="addb" title="Další bod: jiné místo nebo jiný způsob dopravy; mapa ukáže místa dosažitelná aspoň z jednoho, nebo ze všech"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="add"/></svg>Přidat bod</button>
         </div>
         <span class="dt" id="dt">
           <button id="now" class="nowb" aria-pressed="true" title="Odjezd nebo příjezd teď">Teď</button>
           <input id="time" type="time" value="08:00" aria-label="Čas" title="Čas odjezdu nebo příjezdu">
-          <input id="date" type="date" title="Datum jízdních řádů" hidden>
+          <input id="date" type="date" title="Datum jízdních řádů">
         </span>
       </div>
       <div id="status"></div>
@@ -262,7 +264,7 @@
     </div>
     <div class="foot">
       <span id="info"></span>
-      <button id="share" class="rbtn" title="Sdílet odkaz – zkopíruje adresu s body, způsoby, časy, trasou i výřezem mapy" aria-label="Sdílet odkaz"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="share"/></svg></button>
+      <button id="share" class="rbtn" title="Sdílet odkaz - zkopíruje adresu s body, způsoby, časy, trasou i výřezem mapy" aria-label="Sdílet odkaz"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="share"/></svg></button>
       <div class="dropup">
         <button id="about" class="rbtn" title="Zdroje dat" aria-label="Zdroje dat" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="info"/></svg></button>
         <div id="about-pop" class="pop" hidden>
@@ -307,7 +309,7 @@ const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.
 L.tileLayer("https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
             { maxZoom: 20, bounds: [[48.4, 11.9], [51.2, 19.0]], attribution: "Ortofoto a popisky © ČÚZK" }).addTo(map);   // mimo ČR dlaždice nejsou (404)
 // Popisky: ČÚZK Geonames (obce, části obcí, řeky a vodní plochy) a RÚIAN (názvy ulic bez čar ulic, bílé
-// s tmavým lemem). Dlaždice dlaždicové služby s popisky ČÚZK nemá – ArcGIS „export“ vykreslí obrázek na
+// s tmavým lemem). Dlaždice dlaždicové služby s popisky ČÚZK nemá - ArcGIS „export“ vykreslí obrázek na
 // celý výřez (po dlaždicích by se popisky na hranách ořezávaly), po posunu mapy se vymění.
 map.createPane("labels");
 map.getPane("labels").style.zIndex = 450;   // nad čarami izochrony a trasy, pod značkami
@@ -528,7 +530,7 @@ function draw2d(ctx, size, X) {
 
 // Vlastní vrstva čar dosahu. Kreslí WebGL2: každý úsek je instance (konce v Mercatoru, časy konců),
 // nahraná jednou na výsledek; posun, přiblížení i přebarvení mění jen uniformy, čáru s kulatými konci
-// a vyhlazením dopočítá shader. Canvas 2D (draw2d) jen bez WebGL2 – rastrování statisíců čar
+// a vyhlazením dopočítá shader. Canvas 2D (draw2d) jen bez WebGL2 - rastrování statisíců čar
 // s kulatými konci v něm trvá i sekundu.
 const NetLayer = L.Layer.extend({
   onAdd(m) {
@@ -600,7 +602,7 @@ function bandOf(t) { for (let i = 0; i < cuts.length; i++) if (t <= cuts[i] * 60
 // engine/worker.js, data ze složky data/ vedle stránky; dva workery: porovnání A × B počítá souběžně
 const engine = new IsochroneEngine({ workers: 2 });
 // jen optimalizace: data MHD dopředu, pak zahřátí enginu malým výpočtem ve středu mapy (první výpočty
-// po načtení jsou jinak o 50–90 ms pomalejší); přeskočí ho jakýkoli skutečný dotaz
+// po načtení jsou jinak o 50-90 ms pomalejší); přeskočí ho jakýkoli skutečný dotaz
 let warmed = false;
 const prefetchTransit = () => engine.prefetch("transit", $("date").value).then(() => {
   if (warmed || layers.some(l => l.origin && l.result)) return;
@@ -653,13 +655,13 @@ function layerLabel(ly) {
   if (ly.mode !== "transit" || ly.access === "walk") return MODE_LABEL[ly.mode];
   return { bike: "MHD + kolo", car: "MHD + auto", bike_train: "vlak s kolem" }[ly.access];
 }
-// parametry, na kterých výsledek závisí (bez času – delší spočítaný dosah se dá oříznout)
+// parametry, na kterých výsledek závisí (bez času - delší spočítaný dosah se dá oříznout)
 function keyOf(ly) {
   let k = `${direction}|${ly.mode}|${ly.origin}`;
   if (ly.mode === "transit") k += `|${ly.access}|${$("date").value}|${curHM()}`;
   return k;
 }
-// MHD: okno odjezdů 10 min a medián pevně – v okně se počítá každý odjezd (rRAPTOR) a bere se obvyklý
+// MHD: okno odjezdů 10 min a medián pevně - v okně se počítá každý odjezd (rRAPTOR) a bere se obvyklý
 // čas; víc voleb v panelu nebylo potřeba
 const WINDOW_S = 600, PERCENTILE = 50;
 function transitParams() {
@@ -743,7 +745,7 @@ function combineInWorker(rs, op) {   // spojení počítá engine ve workeru (st
   return engine.combine(rs, op);
 }
 // Tažení: krok (výpočet + přenos + kreslení) se měří pro každé nastavení zvlášť (klouzavý průměr). Výpočet
-// se spustí, jen když se ukazatel za dobu kroku posune nanejvýš o DRAG_TOL px – jinak by výsledek byl
+// se spustí, jen když se ukazatel za dobu kroku posune nanejvýš o DRAG_TOL px - jinak by výsledek byl
 // zastaralý dřív, než se ukáže; spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví. Pěšky (krok
 // ~20 ms) se tak počítá i rychlý pohyb, MHD (~110 ms) počká. Rychlost = posun za posledních ~150 ms vůči
 // času do teď (po zastavení klesá).
@@ -806,7 +808,7 @@ function recolor() {
 function transitInfo(m) {
   const d = m.departures, every = m.step_min > 1 ? `po ${m.step_min} min` : "po minutě";
   const [w1, wN] = m.arrive ? ["Příjezd", "Příjezdy"] : ["Odjezd", "Odjezdy"];
-  let s = d.length > 1 ? ` ${wN} ${d[0]}–${d[d.length - 1]} (${d.length}×, ${every})` : ` ${w1} ${d[0]}`;
+  let s = d.length > 1 ? ` ${wN} ${d[0]}-${d[d.length - 1]} (${d.length}×, ${every})` : ` ${w1} ${d[0]}`;
   s += `; zastávek v dosahu ${m.stops_reached.toLocaleString("cs-CZ")}.`;
   if (m.access === "bike_train")
     s += ` Kolem k ${m.access_stops.toLocaleString("cs-CZ")} zastávkám, dál jen vlakem s kolem a od vlaku kolem; mapa ukazuje i jízdu kolem rovnou.`;
@@ -817,7 +819,7 @@ function transitInfo(m) {
 }
 
 // plynulá stupnice: 0 až nejdelší čas ve výřezu (mění se s posunem a přiblížením mapy)
-// nadpis legendy: co barva znamená – směr platí pro celou mapu (všechny výpočty počítají stejným směrem)
+// nadpis legendy: co barva znamená - směr platí pro celou mapu (všechny výpočty počítají stejným směrem)
 function legendTitle() {
   const inb = direction === "in", tr = layers.some(l => l.origin && l.mode === "transit");
   let t = inb ? "Čas do bodu" : "Čas z bodu";
@@ -989,7 +991,7 @@ function joinParts(parts, inb) {   // úseky v pořadí cesty (do bodu se počí
 }
 
 // Trasa přes všechny body: první úsek z bodu izochrony (stejné parametry; mimo dosah samostatně), další
-// úseky jako navigace – u MHD s odjezdem v čase příjezdu na předchozí bod (do bodu: příjezd v čase odjezdu dalšího).
+// úseky jako navigace - u MHD s odjezdem v čase příjezdu na předchozí bod (do bodu: příjezd v čase odjezdu dalšího).
 // kolečko načítání v červeném špendlíku cíle: hledá se trasa, nebo se při tažení cíle čeká na trasu
 // pro jeho aktuální polohu
 const routeSpin = { n: 0, stale: false, on: false, t: 0 }, routeEl = () => routeEnd && routeEnd.getElement();
@@ -1162,7 +1164,7 @@ function optRow(o, i, sel) {   // řádek spoje jako v Google Mapách: čas, dé
   const rides = o.legs.filter(l => l.route);
   const icons = o.legs.filter(l => l.route || !rides.length || l.dur >= 150).map(l => l.route ? badge(l) : svgI(l.mode)).join('<span class="sep">›</span>');
   const f = rides[0];
-  return `<button class="opt${i === sel ? " sel" : ""}" data-o="${i}"><div class="o1"><span>${hm(o.depart)} – ${hm(o.arrive)}</span>` +
+  return `<button class="opt${i === sel ? " sel" : ""}" data-o="${i}"><div class="o1"><span>${hm(o.depart)} - ${hm(o.arrive)}</span>` +
          `<span>${dur(o.arrive - o.depart)}</span></div><div class="o2">${icons}</div>` +
          (f ? `<div class="o3">${hm(f.t0)} ${esc(f.from)}</div>` : "") + `</button>`;
 }
@@ -1179,7 +1181,7 @@ function describeRoute(r) {
     if (r.options && !r.parts) {
       h += r.options.map((o, i) => optRow(o, i, r.selected) + (i === r.selected ? `<ol class="legs">${legRows(r.legs)}</ol>` : "")).join("");
     } else {
-      h += `<div class="opt sel"><div class="o1"><span>${hm(r.depart)} – ${hm(r.arrive)}</span><span>${dur(r.total)}</span></div></div>`;
+      h += `<div class="opt sel"><div class="o1"><span>${hm(r.depart)} - ${hm(r.arrive)}</span><span>${dur(r.total)}</span></div></div>`;
       h += `<ol class="legs">${legRows(r.legs)}</ol>`;
     }
     const t = hm(transitParams().depS);
@@ -1191,7 +1193,7 @@ function describeRoute(r) {
   box.querySelectorAll("[data-o]").forEach(b => b.onclick = () => selectOption(+b.dataset.o));
 }
 
-// časy pod ikonami způsobů: samostatná trasa pro každý způsob (nízká priorita – nový výpočet je přeskočí)
+// časy pod ikonami způsobů: samostatná trasa pro každý způsob (nízká priorita - nový výpočet je přeskočí)
 const MAX_KM = { walk: 15, bike: 80 };
 function updateModeTimes(r) {
   const ly = cur();
@@ -1221,7 +1223,7 @@ function renderModeTimes() {
   const on = routePts.length === 1;
   document.querySelectorAll("#modes button").forEach(b => {
     const m = b.dataset.mode, t = modeTimes.t[m];
-    b.querySelector(".mt").textContent = !on ? MODE_NAME[m] : t === undefined ? "…" : t === null ? "—" : dur(t);
+    b.querySelector(".mt").textContent = !on ? MODE_NAME[m] : t === undefined ? "…" : t === null ? "-" : dur(t);
   });
 }
 
@@ -1239,8 +1241,8 @@ function renderPlaces() {
     const last = r.k === "new" ? !pendingStop || !routePts.length : +r.k === routePts.length - 1;
     const dot = r.k === "o" ? "o" : !last ? "via" : inb ? "start" : "end";
     let ph = "";
-    if (r.k === "o") ph = (inb ? "Cílový bod" : "Výchozí bod") + (multi ? ` ${LETTERS[active]}` : "") + " – hledat, nebo klik do mapy";
-    else if (r.k === "new") ph = routePts.length ? "Další zastávka – hledat, nebo klik do mapy" : inb ? "Odkud? Hledat, nebo klik do mapy" : "Kam? Hledat, nebo klik do mapy";
+    if (r.k === "o") ph = (inb ? "Cílový bod" : "Výchozí bod") + (multi ? ` ${LETTERS[active]}` : "") + " - hledat, nebo klik do mapy";
+    else if (r.k === "new") ph = routePts.length ? "Další zastávka - hledat, nebo klik do mapy" : inb ? "Odkud? Hledat, nebo klik do mapy" : "Kam? Hledat, nebo klik do mapy";
     const can = r.k === "o" ? !!pt : r.k !== "new" || routePts.length;
     const del = can ? `<button class="px" data-del="${r.k}" title="${r.k === "o" ? "Vyčistit mapu" : "Odebrat"}">×</button>` : "";
     const dotHtml = dot === "o" ? pinSvg(PIN_BLUE, "", 13) : dot === "end" ? pinSvg(PIN_RED, "", 13) : "";
@@ -1302,7 +1304,7 @@ function pinSvg(fill, letter = "", w = 26) {
     `</svg>`;
 }
 // Kolečko načítání ve špendlíku = mapa neodpovídá poloze špendlíku: počítá se (i stahují data), nebo se
-// při tažení čeká na výsledek pro aktuální polohu (stale). Roztočí se, až to trvá déle než BUSY_DELAY –
+// při tažení čeká na výsledek pro aktuální polohu (stale). Roztočí se, až to trvá déle než BUSY_DELAY -
 // pěšky s krokem ~5 ms se tak při tažení neukáže, u MHD ano a zastaví se s výsledkem pro aktuální polohu.
 // Stejně pro cíl trasy (busy objekt routeSpin).
 const BUSY_DELAY = 150;
@@ -1353,13 +1355,12 @@ function renderLayers() {
   saveHash();
   const multi = layers.length > 1;
   $("layers").hidden = !multi;
-  $("add-layer").hidden = multi;
-  // záložky výpočtů (jako čipy v Google Mapách): písmeno, způsob; klik = upravit, × = odebrat, + = další
+  $("add-layer").disabled = layers.length >= LETTERS.length;
+  // záložky výpočtů (jako čipy v Google Mapách): písmeno, způsob; klik = upravit, × = odebrat
   $("layer-list").innerHTML = layers.map((ly, i) =>
-    `<span class="tab${i === active ? " on" : ""}" data-i="${i}" title="${ly.origin ? `${ly.origin[0].toFixed(4)}, ${ly.origin[1].toFixed(4)}` : "bod zatím není – klikněte do mapy"}">` +
+    `<span class="tab${i === active ? " on" : ""}" data-i="${i}" title="${ly.origin ? `${ly.origin[0].toFixed(4)}, ${ly.origin[1].toFixed(4)}` : "bod zatím není - klikněte do mapy"}">` +
     `<span class="tag">${LETTERS[i]}</span>${svgI(ly.mode)}<span>${layerLabel(ly)}</span>` +
-    `<button class="x" data-x="${i}" title="Odebrat výpočet ${LETTERS[i]}">×</button></span>`).join("") +
-    (layers.length < LETTERS.length ? `<button class="rbtn" data-add="1" title="Další výpočet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON.add}"/></svg></button>` : "");
+    `<button class="x" data-x="${i}" title="Odebrat bod ${LETTERS[i]}">×</button></span>`).join("");
   document.querySelectorAll("#combine button").forEach(b => b.setAttribute("aria-pressed", b.dataset.op === combineOp));
 }
 
@@ -1367,11 +1368,10 @@ function renderLayers() {
 let timeNow = true, pickedHM = "08:00", nowHM = "08:00";
 const curHM = () => (timeNow ? nowHM : pickedHM);
 function renderWhen() {
-  document.querySelectorAll("#dir button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === direction));
+  document.querySelectorAll("#dir button[data-d]").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === direction));
   $("dt").hidden = cur().mode !== "transit";   // silnice na čase nezávisí
   $("now").setAttribute("aria-pressed", timeNow);
   if (document.activeElement !== $("time")) $("time").value = curHM();
-  $("date").hidden = timeNow;
 }
 const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 function syncNow() {   // teď: dnešní datum (mimo platnost řádů týž den v týdnu v platnosti) a čas
@@ -1475,7 +1475,7 @@ function applyHash(available) {
   if (P.has("t")) $("minutes").value = P.get("t").split(",").join(", ");
   combineOp = P.get("op") === "all" ? "all" : "any";
   direction = P.get("dir") === "in" ? "in" : "out";
-  // starší odkazy nesou i okno odjezdů a spolehlivost (w, p) – teď pevně 10 min a medián
+  // starší odkazy nesou i okno odjezdů a spolehlivost (w, p) - teď pevně 10 min a medián
   const hh = P.get("h") || "";
   timeNow = hh === "now" || !hh;
   if (/^\d\d:\d\d$/.test(hh)) pickedHM = hh;
@@ -1483,7 +1483,7 @@ function applyHash(available) {
   if (!timeNow && d) {
     if (!meta.transit || (d >= meta.transit.from && d <= meta.transit.to)) $("date").value = d;
     else setTimeout(() => $("status").insertAdjacentHTML("beforeend",
-      `<div class="warn">Datum z odkazu (${esc(d)}) je mimo platnost jízdních řádů – použito ${$("date").value}.</div>`), 0);
+      `<div class="warn">Datum z odkazu (${esc(d)}) je mimo platnost jízdních řádů - použito ${$("date").value}.</div>`), 0);
   }
   routePts = (P.get("rt") || "").split(";").filter(Boolean).map(t => t.split(",").map(Number))
     .filter(p => p.length === 2 && p.every(Number.isFinite));
@@ -1501,7 +1501,7 @@ async function init() {
   const g = meta.transit;
   if (g) { $("date").min = g.from; $("date").max = g.to; }
   syncNow();
-  $("built").textContent = `Data z ${meta.built.slice(0, 10)}` + (g ? `; jízdní řády (${g.area}) platné ${g.from} – ${g.to}.` : ".");
+  $("built").textContent = `Data z ${meta.built.slice(0, 10)}` + (g ? `; jízdní řády (${g.area}) platné ${g.from} - ${g.to}.` : ".");
   layers = [newLayer()];
   if (applyHash(modes)) {   // odkaz se stavem
     if (timeNow) syncNow();
@@ -1578,7 +1578,7 @@ function setColorMode(c) {
 }
 document.querySelectorAll("#colormode button").forEach(b => b.addEventListener("click", () => setColorMode(b.dataset.c)));
 try { if (localStorage.getItem("izochrony.colorMode") === "cont") setColorMode("cont"); } catch (e) { /* bez úložiště */ }
-document.querySelectorAll("#dir button").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll("#dir button[data-d]").forEach(b => b.addEventListener("click", () => {
   if (direction === b.dataset.d) return;
   direction = b.dataset.d;
   if (timeNow) syncNow();
@@ -1597,7 +1597,10 @@ $("now").addEventListener("click", () => {
   if (timeNow) return;
   timeNow = true; syncNow(); renderWhen(); saveHash(); run();
 });
-$("date").addEventListener("change", () => { prefetchTransit(); run(); });
+$("date").addEventListener("change", () => {   // jiný den: už ne „teď“ (čas zůstane aktuální)
+  if (timeNow) { timeNow = false; pickedHM = nowHM; renderWhen(); }
+  saveHash(); prefetchTransit(); run();
+});
 // ------------------------------------------------------------------ místa v mapě (ikony)
 let POI = null, poiLoad = null;   // index míst (null = nenačteno, false = není), viz hledání míst níže
 // Od zoomu 15 ikony míst z indexu hledání (data/pois.json.gz): barevné kolečko podle skupiny s bílým
@@ -1626,7 +1629,7 @@ const G = {   // symboly 24 × 24 (Material Icons, Apache 2.0)
   bus: ICON.transit, train: ICON.train, tram: ICON.tram, metro: ICON.metro,
   dot: "M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z",
 };
-// druh místa -> { c: barva kolečka, g: symbol } (null = v mapě nekreslit: ulice, obce – ty má podklad)
+// druh místa -> { c: barva kolečka, g: symbol } (null = v mapě nekreslit: ulice, obce - ty má podklad)
 function poiStyle(k) {
   const [key, v] = k.split("=");
   if (k === "street" || key === "place" || key === "natural") return null;
@@ -1963,7 +1966,6 @@ function showAbout(on) { $("about-pop").hidden = !on; $("about").setAttribute("a
 $("about").addEventListener("click", () => showAbout($("about-pop").hidden));
 document.addEventListener("click", e => { if (!e.target.closest(".dropup")) showAbout(false); });
 $("layer-list").addEventListener("click", (ev) => {
-  if (ev.target.closest("[data-add]")) { addLayer(); return; }
   const x = ev.target.closest("[data-x]");
   if (x) { removeLayer(+x.dataset.x); return; }
   const row = ev.target.closest("[data-i]");
