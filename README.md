@@ -68,8 +68,8 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
 - **Trasy**: auto, kolo a pěšky po ulicích, u MHD seznam až 5 spojů do hodiny (ostatní šedě
   v mapě, klik vybere), u linek ikona tramvaje, metra, vlaku nebo autobusu. Mezizastávky (navigace A → B přes body), u „do bodu“ řetězené pozpátku.
 - **Směr „z bodu / do bodu“** platí pro celou mapu najednou a legenda ho uvádí.
-- **Porovnání**: záložky A, B, … (jiné místo nebo způsob), zobrazit místa dosažitelná aspoň jedním,
-  nebo všemi zároveň.
+- **Víc bodů**: „+ Přidat bod“ v řadě s Odjezd/Příjezd (jiné místo nebo způsob). Body (záložky A, B, …)
+  jsou dole v panelu, nad nimi přepínač aspoň jedním / všemi zároveň, takže přidání bodu nic neposune.
 - **Sdílení**: adresa nese celý stav (výpočty, body, časy, trasu, výřez). Ikona sdílení ji zkopíruje,
   ⓘ ukáže zdroje dat.
 - **Rychlost**: engine ve dvou Web Workerech (porovnání A × B běží souběžně), data jen v okolí dosahu,

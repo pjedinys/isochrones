@@ -45,8 +45,8 @@
   .modes button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .modes button:disabled { opacity: .3; cursor: not-allowed; }
   .modes .mt { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .chips { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 8px; scrollbar-width: none; }
-  .chips button { flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }   /* nevejdou se: zalomit, ne oříznout */
+  .chips button { flex: none; padding: 4px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
     color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
   .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .places { position: relative; }
@@ -136,8 +136,10 @@
   .legs .tx { padding: 3px 0; }
   .legs .mu { color: var(--muted); font-size: 12px; }
   .routebox .hint { margin: 8px 14px 0; }
-  #layers { margin-bottom: 10px; }
+
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #combine { margin-bottom: 8px; }
+  #combine button { padding: 4px 0; font-size: 12px; }
   .tab { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 3px; border: 1px solid var(--line); border-radius: 16px;
     background: var(--panel); color: var(--ink); font-size: 13px; cursor: pointer; }
   .tab.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -148,9 +150,6 @@
   .tab .tag { width: 22px; height: 22px; }
   .tab.on .tag, .pin.on { background: var(--accent); color: var(--accent-ink); }
   .tabs .rbtn { width: 30px; height: 30px; }
-  .combine { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
-  .combine .seg { flex: 1; }
-  .combine .seg button { padding: 3px 0; font-size: 12px; }
   .foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); }
   #info { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
   .rbtn { flex: none; position: relative; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid var(--line);
@@ -209,15 +208,6 @@
         <h1>Izochrony</h1>
         <button id="fold" class="icon" title="Sbalit panel" aria-expanded="true">▲</button>
       </div>
-      <div id="layers" hidden>
-        <div class="tabs" id="layer-list"></div>
-        <div class="combine"><span>Ukázat místa</span>
-          <div class="seg" id="combine">
-            <button data-op="any" aria-pressed="true" title="Kam se dostanete aspoň jedním z výpočtů; barva podle nejrychlejšího">aspoň jedním</button>
-            <button data-op="all" aria-pressed="false" title="Kam se dostanete všemi výpočty; barva podle nejpomalejšího">všemi zároveň</button>
-          </div>
-        </div>
-      </div>
       <div class="modes" id="modes">
         <button data-mode="walk" title="Pěšky"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="walk"/></svg><span class="mt">Pěšky</span></button>
         <button data-mode="bike" title="Kolo"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="bike"/></svg><span class="mt">Kolo</span></button>
@@ -259,6 +249,14 @@
         </div>
         <label for="minutes" id="minutes-label">Časy pásem (minuty, oddělené čárkou)</label>
         <input id="minutes" value="10, 20, 30">
+      </div>
+      <div id="layers" class="sect" hidden>   <!-- body dole: přidání bodu neposune ovládání nad nimi -->
+        <label>Body</label>
+        <div class="seg" id="combine">   <!-- nad záložkami: přidání bodu ho neposune -->
+          <button data-op="any" aria-pressed="true" title="Ukázat místa, kam se dostanete aspoň jedním z výpočtů; barva podle nejrychlejšího">aspoň jedním</button>
+          <button data-op="all" aria-pressed="false" title="Ukázat místa, kam se dostanete všemi výpočty; barva podle nejpomalejšího">všemi zároveň</button>
+        </div>
+        <div class="tabs" id="layer-list"></div>
       </div>
     </div>
     </div>
