@@ -57,7 +57,7 @@ Engine a data musí ležet vedle sebe: `engine/*.js` a `data/` (jako ve složce 
 
 Data jinde (jiný server, CDN): `new IsochroneEngine({ data: "https://example.org/izochrony/data/" })`.
 Server musí povolit CORS. GitHub Pages to dělá, takže jde použít i data veřejné aplikace na
-`https://serviceviagem.github.io/izochrony/data/`. Ta se ale každý den přestavují a formát se může změnit.
+`https://pjedinys.github.io/isochrones/data/`. Ta se ale každý den přestavují a formát se může změnit.
 
 ## Rychlý start - Node
 

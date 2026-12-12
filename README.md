@@ -2,7 +2,7 @@
 
 Kam se z bodu dostanete za daný čas (a odkud do bodu), pěšky, na kole, autem a MHD po celé ČR,
 nad otevřenými daty. Statická stránka na GitHub Pages: všechno se počítá v prohlížeči, server
-není potřeba. **Živě:** https://serviceviagem.github.io/izochrony/
+není potřeba. **Živě:** https://pjedinys.github.io/isochrones/
 
 ## Struktura
 
