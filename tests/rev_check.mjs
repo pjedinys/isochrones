@@ -4,22 +4,17 @@
 // uzlu u musí dát do uzlů, na které se D přichytí (+ dojití do D), přesně totéž.
 // MHD (okno 0, příjezd A): z místa u s odjezdem A - T(u) se do cíle dojede nejpozději v A
 // (dopředný výpočet smí být rychlejší – z bodu se přichytí na víc uzlů).
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { engineFor } from "./engine_node.mjs";
 
 const [, , siteDir, queriesJson] = process.argv;
+const E = engineFor(siteDir);
 const queries = JSON.parse(queriesJson);
-globalThis.self = {};
-globalThis.fetch = async (url) => new Response(await readFile(join(siteDir, String(url).split("?")[0])));
-const src = await readFile(new URL("../web/worker.js", import.meta.url), "utf8");
-const E = new Function(src.replace('"use strict";', "") +
-  "; return { compute, getMode, dijkstra, resetDist, originSources, toMerc, loadMeta };")();
 const R = 6378137;
 const toWgs = (x, y) => [x / R * 180 / Math.PI, (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * 180 / Math.PI];
 
 const out = [];
 for (const q of queries) {
-  const rev = await E.compute({ ...q, arrive: true, view: "all" }, () => {});
+  const rev = await E.compute({ ...q, arrive: true, view: "all" });
   const nReal = rev.a.nt.length - (rev.meta.draw_only_nodes || 0);
   // u MHD s autem/kolem jsou ve výsledku dvě sítě: kontroluje se pěší část (bod na rychlostní silnici,
   // kde se nedá začít, by dopředný výpočet z bodu nespravedlivě znevýhodnil)
@@ -50,7 +45,7 @@ for (const q of queries) {
     for (let k = 0; k < cand.length && checked < n; k += step) {
       const i = cand[k], T = rev.a.nt[i];
       const [lon, lat] = toWgs(rev.a.nx[i] + rev.origin[0], rev.a.ny[i] + rev.origin[1]);
-      const f = await E.compute({ ...q, lat, lon, arrive: false, depS: q.depS - T, windowS: 0, minutes: q.minutes + 5, probes: [[q.lat, q.lon]] }, () => {});
+      const f = await E.compute({ ...q, lat, lon, arrive: false, depS: q.depS - T, windowS: 0, minutes: q.minutes + 5, probes: [[q.lat, q.lon]] });
       const ft = f.meta.probes[0] * 60;
       checked++;
       maxd = Math.max(maxd, ft - T);

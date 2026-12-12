@@ -1,18 +1,14 @@
-// Trasy z web/worker.js: čas trasy autem/kolem/pěšky = čas v cíli podle výpočtu izochrony (probe),
+// Trasy z engine/engine.js: čas trasy autem/kolem/pěšky = čas v cíli podle výpočtu izochrony (probe),
 // trasa MHD končí v cíli a její úseky jdou časově po sobě; varianty spojů jsou různé a seřazené.
 // Do bodu (arrive): trasa z cíle do bodu izochrony s příjezdem nejpozději v depS.
 // Použití: node tests/route_check.mjs <site> '<json>'
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { engineFor } from "./engine_node.mjs";
 const [, , siteDir, queriesJson] = process.argv;
-globalThis.self = {};
-globalThis.fetch = async (url) => new Response(await readFile(join(siteDir, String(url).split("?")[0])));
-const src = await readFile(new URL("../web/worker.js", import.meta.url), "utf8");
-const E = new Function(src.replace('"use strict";', "") + "; return { compute, route };")();
+const E = engineFor(siteDir);
 const out = [];
 for (const q of JSON.parse(queriesJson)) {
-  const iso = q.nav ? null : await E.compute({ ...q, view: "all", probes: [q.to] }, () => {});
-  const r = await E.route(q, q.to, () => {});
+  const iso = q.nav ? null : await E.compute({ ...q, view: "all", probes: [q.to] });
+  const r = await E.route(q, q.to);
   const probe = iso ? iso.meta.probes[0] * 60 : null;
   let route = r.total, ordered = true, distinct = true, inTime = true;
   if (r.options) {

@@ -1,20 +1,15 @@
-// Spustí výpočet z web/worker.js v Node nad exportovanými daty (site/) a vypíše JSON.
+// Spustí výpočet z engine/engine.js v Node nad exportovanými daty (site/) a vypíše JSON.
 // Použití: node tests/js_engine.mjs <site-dir> '<json se seznamem dotazů>'
 // Volá ho tests/test_js_engine.py, který výsledek srovná s Python referencí.
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { engineFor } from "./engine_node.mjs";
 
 const [, , siteDir, queriesJson] = process.argv;
+const E = engineFor(siteDir);
 const queries = JSON.parse(queriesJson);
-
-globalThis.self = {};
-globalThis.fetch = async (url) => new Response(await readFile(join(siteDir, String(url).split("?")[0])));
-const src = await readFile(new URL("../web/worker.js", import.meta.url), "utf8");
-const engine = new Function(src.replace('"use strict";', "") + "; return { compute };")();
 
 const out = [];
 for (const q of queries) {
-  const r = await engine.compute(q, () => {});
+  const r = await E.compute(q);
   let reached = 0;
   const nReal = r.a.nt.length - (r.meta.draw_only_nodes || 0);   // osa ulice je jen pro kreslení
   for (let i = 0; i < nReal; i++) if (r.a.nt[i] !== 65535) reached++;

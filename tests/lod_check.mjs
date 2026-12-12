@@ -2,20 +2,16 @@
 // Použití: node tests/lod_check.mjs <site-dir> '<json se seznamem dotazů>'
 // Pro každý dotaz spočítá výsledek s detailem jen u výchozího bodu (jádro jinde) a s plným
 // detailem ("view": "all") a porovná časy v uzlech se stejnými souřadnicemi.
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { engineFor } from "./engine_node.mjs";
 
 const [, , siteDir, queriesJson] = process.argv;
+const E = engineFor(siteDir);
 const queries = JSON.parse(queriesJson);
-globalThis.self = {};
-globalThis.fetch = async (url) => new Response(await readFile(join(siteDir, String(url).split("?")[0])));
-const src = await readFile(new URL("../web/worker.js", import.meta.url), "utf8");
-const engine = new Function(src.replace('"use strict";', "") + "; return { compute };")();
 
 const out = [];
 for (const q of queries) {
-  const coarse = await engine.compute({ ...q, view: null }, () => {});
-  const full = await engine.compute({ ...q, view: "all" }, () => {});
+  const coarse = await E.compute({ ...q, view: null });
+  const full = await E.compute({ ...q, view: "all" });
   const key = (r, i) => Math.round(r.a.nx[i] + r.origin[0]) + "," + Math.round(r.a.ny[i] + r.origin[1]);
   // souřadnice -> čas; místa s víc uzly (most nad silnicí) se vynechají
   const tf = new Map(), dup = new Set();

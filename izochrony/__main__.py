@@ -80,7 +80,7 @@ def serve(port: int, root):
                           ".js": "text/javascript", ".json": "application/json", ".gz": "application/gzip"}
 
         def end_headers(self):
-            # vývoj: vždy čerstvé index.html a worker.js; data se smí cachovat jako na Pages
+            # vývoj: vždy čerstvá aplikace a engine; data se smí cachovat jako na Pages
             if not self.path.startswith("/data/"):
                 self.send_header("Cache-Control", "no-cache")
             super().end_headers()
@@ -109,7 +109,7 @@ def main(argv=None):
     e = sub.add_parser("export")
     e.add_argument("--region", default=C.DEFAULT_REGION, choices=list(C.REGIONS))
     e.add_argument("--out", default=str(C.ROOT / "site"))
-    e.add_argument("--app-only", action="store_true", help="jen zkopírovat index.html a worker.js")
+    e.add_argument("--app-only", action="store_true", help="jen zkopírovat aplikaci (web/) a engine (engine/*.js)")
     e.add_argument("--transit-only", action="store_true", help="jen jízdní řády (grafy beze změny)")
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))

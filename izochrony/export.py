@@ -1,18 +1,20 @@
 """Export statické stránky (GitHub Pages): dlaždice grafů + jízdní řády po dnech.
 
-Výpočet běží v prohlížeči (web/worker.js); tady se jen připraví data:
+Výpočet běží v prohlížeči (engine/engine.js ve Web Workeru); tady se jen připraví data
+(formáty podrobně v engine/DOCS.md):
 
-  site/index.html, site/worker.js        – aplikace (kopie z web/)
+  site/index.html, site/sw.js            – aplikace (kopie z web/)
+  site/engine/*.js                       – engine (kopie z engine/)
   site/data/meta.json                    – módy, parametry, dny s jízdními řády
   site/data/<mode>/index.json            – dlaždice: [start, počet, x0, y0, x1, y1]
   site/data/<mode>/t<i>.bin.gz           – uzly a hrany jedné dlaždice (formát IT02)
-  site/data/transit/stops.bin.gz         – napojení zastávek, pěší přestupy, kolo/auto k zastávce (TR03)
+  site/data/transit/stops.bin.gz         – napojení zastávek, pěší přestupy, kolo/auto k zastávce (TR04)
   site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03; příznaky 2 druh dopravy, 4 linka, 8 zhuštěno)
 
 Dlaždice = listy kvadrantového stromu nad globálním Z-pořadím uzlů: uzly jedné
 dlaždice tvoří souvislý rozsah id, takže hrana míří na globální id a prohlížeč najde
 dlaždici cíle binárním hledáním. Husté město = malé dlaždice, venkov = velké.
-Formáty dekóduje web/worker.js (funkce parseTile, parseStops, parseTT).
+Formáty dekóduje engine/engine.js (parseTile, parseCore, loadStops, loadTT, getNames).
 """
 from __future__ import annotations
 
@@ -321,17 +323,19 @@ def export_transit(region: str, ranks: dict, out: Path):
     for m in ("bike", "car"):
         if m in ranks:
             an, ao = access_links(Graph.load(region, m), feed, m)
-            acc_parts += [ranked(m, an).tobytes(), np.clip(np.round(ao * 10), 0, 65535).astype(np.uint16).tobytes()]
+            acc_parts += [_planes(ranked(m, an)), _planes(np.clip(np.round(ao * 10), 0, 65535).astype(np.uint16))]
         else:
-            acc_parts += [np.full(feed.n_stops, -1, np.int32).tobytes(), np.zeros(feed.n_stops, np.uint16).tobytes()]
+            acc_parts += [_planes(np.full(feed.n_stops, -1, np.int32)), _planes(np.zeros(feed.n_stops, np.uint16))]
     slack = np.maximum(feed.stop_min_transfer, TRANSFER_SLACK_S).astype(np.uint16)
     sx, sy = to_merc(feed.stop_lon, feed.stop_lat)
+    # TR04: vše po bajtových rovinách, souřadnice jako rozdíly po sobě jdoucích zastávek, ukazatele
+    # přestupů jako počty (-12 % proti TR03)
+    sxi, syi = np.round(np.asarray(sx)).astype(np.int64), np.round(np.asarray(sy)).astype(np.int64)
     total = _gz(d / "stops.bin.gz", [
-        b"TR03" + struct.pack("<II", feed.n_stops, len(links.fp_to)),
-        node.tobytes(), off.tobytes(), slack.tobytes(),
-        np.round(np.asarray(sx)).astype(np.int32).tobytes(), np.round(np.asarray(sy)).astype(np.int32).tobytes(),
-        links.fp_ptr.astype(np.uint32).tobytes(), links.fp_to.astype(np.uint32).tobytes(),
-        np.clip(links.fp_time, 0, 65535).astype(np.uint16).tobytes(), *acc_parts])
+        b"TR04" + struct.pack("<II", feed.n_stops, len(links.fp_to)),
+        _planes(node), _planes(off), _planes(slack), _planes(_delta(sxi, 0)), _planes(_delta(syi, 0)),
+        _planes(np.diff(links.fp_ptr).astype(np.uint32)), _planes(links.fp_to.astype(np.uint32)),
+        _planes(np.clip(links.fp_time, 0, 65535).astype(np.uint16)), *acc_parts])
     # názvy zastávek a linek (NM01) – načte se až s první trasou: zastávky, pak linky (číslo, druh, barva)
     def strs(a):
         return "\n".join(str(v) if v is not None and str(v) != "nan" else "" for v in a).encode("utf-8")
@@ -404,8 +408,12 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
     out = Path(out)
     data = out / "data"
     data.mkdir(parents=True, exist_ok=True)
-    for f in ("index.html", "worker.js", "sw.js"):
+    for f in ("index.html", "sw.js", "icon.svg"):  # aplikace (web/)
         shutil.copy2(C.ROOT / "web" / f, out / f)
+    (out / "engine").mkdir(exist_ok=True)           # engine (modul, worker, klient) – viz engine/README.md
+    for f in (C.ROOT / "engine").glob("*.js"):
+        shutil.copy2(f, out / "engine" / f.name)
+    (out / "worker.js").unlink(missing_ok=True)     # před rozdělením na engine/ a web/
     (out / ".nojekyll").write_text("")
     if app_only:
         return
@@ -439,7 +447,7 @@ def main():
     ap.add_argument("--out", default=str(C.ROOT / "site"))
     ap.add_argument("--modes", nargs="*", default=["walk", "bike", "car"])
     ap.add_argument("--no-transit", action="store_true")
-    ap.add_argument("--app-only", action="store_true", help="jen zkopírovat index.html a worker.js")
+    ap.add_argument("--app-only", action="store_true", help="jen zkopírovat aplikaci (web/) a engine (engine/*.js)")
     a = ap.parse_args()
     export(a.region, Path(a.out), a.modes, not a.no_transit, a.app_only)
 

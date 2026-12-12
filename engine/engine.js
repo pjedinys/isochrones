@@ -1,12 +1,14 @@
-/* Izochrony ČR – výpočet v prohlížeči (Web Worker).
+/* Izochrony – výpočetní engine (ES modul, bez závislostí).
  *
- * Data připravuje izochrony/export.py:
- *   data/meta.json, data/<mode>/index.json + t<i>.bin.gz (IT02), data/transit/stops.bin.gz (TR02),
- *   data/transit/tt-YYYYMMDD.bin.gz (TT03)
+ * Izochrony (kam se z bodu dostanete za čas, i „odkud do bodu“), trasy a navigace pěšky, na kole,
+ * autem a MHD (range RAPTOR) nad dlaždicovými daty, která připraví `python -m izochrony export`.
+ * Běží v prohlížeči (Web Worker: engine/worker.js + engine/client.js) i v Node 18+.
+ * Veřejné API je na konci souboru (configure, loadMeta, compute, route, combine, prefetch);
+ * popis dotazů, výsledků a formátů dat je v engine/DOCS.md.
+ *
  * Algoritmy jsou přepisem Python verze (izochrony/graph.py, raptor.py, transit.py,
- * isochrone.py: _emit_edges) – ta slouží jako reference v testech shody.
+ * isochrone.py: _emit_edges) – ta slouží jako reference v testech shody (tests/).
  */
-"use strict";
 
 const R = 6378137;
 const INF = Infinity;
@@ -25,13 +27,19 @@ const scaleAt = (lat) => 1 / Math.cos(lat * Math.PI / 180);   // jednotek 3857 n
 // předává null, aby se mu nepřičítalo (běží souběžně s výpočtem)
 let ACC = null;
 let VER = "";                       // verze dat (meta.built): součást URL -> neměnné soubory
-const dataUrl = (path) => `data/${path}` + (VER ? `?v=${encodeURIComponent(VER)}` : "");
+let BASE = "data/";                 // adresa složky s daty (configure)
+let FETCH = (...a) => fetch(...a);  // v Node / testech vlastní čtení souborů (configure)
+const dataUrl = (path) => BASE + path + (VER ? `?v=${encodeURIComponent(VER)}` : "");
 async function loadMeta() {
-  if (!META) { META = await (await fetch("data/meta.json", { cache: "no-cache" })).json(); VER = META.built; }
+  if (!META) {
+    const r = await FETCH(BASE + "meta.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error(`Nelze načíst ${BASE}meta.json (${r.status})`);
+    META = await r.json(); VER = META.built;
+  }
   return META;
 }
 async function fetchBin(url, acc = ACC) {
-  const r = await fetch(url);
+  const r = await FETCH(url);
   if (!r.ok) throw new Error(`Nelze načíst ${url} (${r.status})`);
   let buf = await r.arrayBuffer();
   if (acc) acc.bytes += buf.byteLength;
@@ -103,6 +111,55 @@ class Heap {   // binární halda (čas, uzel)
   }
 }
 
+// Monotónní fronta s celočíselnými klíči (Dial): kruh kbelíků po jedné jednotce, vybírá se nejmenší
+// neprázdný kbelík. Klíč nového prvku nesmí být menší než poslední vybraný a rozsah klíčů ve frontě
+// musí být menší než počet kbelíků (2^18 = 7,3 h v desetinách sekundy).
+class Buckets {
+  constructor(bits = 18) {
+    this.size = 1 << bits; this.mask = this.size - 1; this.head = new Int32Array(this.size).fill(-1);
+    this.val = new Int32Array(1 << 16); this.nxt = new Int32Array(1 << 16);
+    this.n = 0; this.used = 0; this.free = -1; this.cur = 0; this.top = 0;
+  }
+  clear() {   // prázdná fronta má všechny kbelíky prázdné (pop je vyprazdňuje)
+    if (this.n) { this.head.fill(-1); this.n = 0; }
+    this.used = 0; this.free = -1;
+  }
+  push(key, v) {
+    let i = this.free;
+    if (i >= 0) this.free = this.nxt[i];
+    else {
+      if (this.used === this.val.length) {
+        const a = new Int32Array(this.used * 2); a.set(this.val); this.val = a;
+        const b = new Int32Array(this.used * 2); b.set(this.nxt); this.nxt = b;
+      }
+      i = this.used++;
+    }
+    if (this.n === 0 || key < this.cur) this.cur = key;
+    const b = key & this.mask;
+    this.val[i] = v; this.nxt[i] = this.head[b]; this.head[b] = i; this.n++;
+  }
+  pop() {   // vrací hodnotu, klíč je v this.top
+    const H = this.head, m = this.mask;
+    let c = this.cur;
+    while (H[c & m] < 0) c++;
+    const b = c & m, i = H[b];
+    H[b] = this.nxt[i]; this.nxt[i] = this.free; this.free = i; this.n--;
+    this.cur = c; this.top = c;
+    if (this.fk) this.ftop = this.fk[i];
+    return this.val[i];
+  }
+  // přesný klíč (sekundy, float) v kbelíku po 0,1 s: uvnitř kbelíku libovolné pořadí, takže Dijkstra
+  // je label-correcting (zlepšený uzel se rozvine znovu) – výsledek přesný, pořadí přibližné
+  pushF(t, v) {
+    if (!this.fk || this.fk.length < this.val.length) { const f = new Float64Array(this.val.length); if (this.fk) f.set(this.fk); this.fk = f; }
+    const before = this.used, fr = this.free;
+    this.push(Math.floor(t * 10), v);
+    const i = fr >= 0 ? fr : before;
+    if (this.fk.length < this.val.length) { const f = new Float64Array(this.val.length); f.set(this.fk); this.fk = f; }
+    this.fk[i] = t;
+  }
+}
+
 class IntList {
   constructor(cap = 1 << 14) { this.a = new Int32Array(cap); this.n = 0; }
   push(x) {
@@ -122,7 +179,7 @@ async function getMode(mode, acc = ACC) {
   return M;
 }
 async function loadMode(mode) {
-  const idx = await (await fetch(dataUrl(`${mode}/index.json`))).json();
+  const idx = await (await FETCH(dataUrl(`${mode}/index.json`))).json();
   const nt = idx.tiles.length, starts = new Int32Array(nt);
   for (let i = 0; i < nt; i++) starts[i] = idx.tiles[i][0];
   const M = { mode, n: idx.n, vmax: idx.vmax, index: idx.tiles, starts, tiles: new Array(nt), pending: new Map(),
@@ -135,6 +192,16 @@ async function loadMode(mode) {
   M.extent = [x0, y0, x1, y1];
   MODES[mode] = M;
   return M;
+}
+
+// Všechny dlaždice (detail, jádro, obrácené) mají stejný tvar objektu: stejná pole ve stejném pořadí.
+// Smyčky hledání a sestavení výsledku pak V8 optimalizuje pro jeden tvar; se třemi tvary byly po
+// střídání módů až 3× pomalejší (sestavení auta 60 min po MHD 33 ms místo 10 ms).
+function adjObj(f) {
+  return { start: f.start, n: f.n ?? 0, nc: f.nc ?? 0, core: !!f.core, ids: f.ids ?? null, x: f.x, y: f.y,
+           eptr: f.eptr, tgt: f.tgt, ws: f.ws, wd: f.wd ?? null, ef: f.ef ?? null, ex: f.ex, ey: f.ey,
+           extSlot: f.extSlot, snap: f.snap ?? null, hide: f.hide ?? null, cls: f.cls ?? null, mid: f.mid ?? null,
+           inE: f.inE ?? null, rev: null };
 }
 
 function parseTile(buf, start, row) {
@@ -162,7 +229,7 @@ function parseTile(buf, start, row) {
   const extSlot = new Int32Array(E).fill(-1);
   for (let k = 0; k < nExt; k++) extSlot[extE[k]] = k;
   const inE = flags & 16 ? readIn(r) : null;
-  return { start, n, x, y, eptr, tgt, ws, ex, ey, extSlot, snap, hide, cls, mid, inE };
+  return adjObj({ start, n, x, y, eptr, tgt, ws, wd: w, ex, ey, extSlot, snap, hide, cls, mid, inE });
 }
 
 // Dlaždice jádra (CT01): uzly jádra s místním indexem, jejich hrany (přímé s třídou silnice,
@@ -192,7 +259,7 @@ function parseCore(M, buf, start, row) {
   const extSlot = new Int32Array(E).fill(-1);
   for (let k = 0; k < nExt; k++) extSlot[extE[k]] = k;
   const inE = cflags & 1 ? readIn(r) : null;
-  return { start, nc, ids, x, y, eptr, tgt, ws, ef, ex, ey, extSlot, inE, core: true };
+  return adjObj({ start, nc, ids, x, y, eptr, tgt, ws, ef, ex, ey, extSlot, inE, core: true });
 }
 
 // Obrácené hrany dlaždice (pro výpočet "do bodu"): hrany u -> v jako v <- u, uvnitř dlaždice z jejích
@@ -211,6 +278,7 @@ function revOf(M, O) {
   for (let k = 0; k < kIn; k++) { const l = locOf(O.start + inE.loc[k]); if (l >= 0) cnt[l + 1]++; }
   for (let i = 0; i < n; i++) cnt[i + 1] += cnt[i];
   const E = cnt[n], tgt = new Int32Array(E), ws = new Float32Array(E), extSlot = new Int32Array(E).fill(-1);
+  const wd = O.wd ? new Uint16Array(E) : null;   // desetiny sekundy (jen detail dlaždic)
   const fill = cnt.slice(0, n);
   for (let u = 0; u < n; u++) {
     const gu = isC ? srcOf[u] : O.start + u;
@@ -221,6 +289,7 @@ function revOf(M, O) {
       if (l < 0) continue;
       const j = fill[l]++;
       tgt[j] = gu; ws[j] = O.ws[e];
+      if (wd) wd[j] = O.wd[e];
     }
   }
   for (let k = 0; k < kIn; k++) {
@@ -228,9 +297,10 @@ function revOf(M, O) {
     if (l < 0) continue;
     const j = fill[l]++;
     tgt[j] = inE.src[k]; ws[j] = inE.w[k] * 0.1; extSlot[j] = k;
+    if (wd) wd[j] = inE.w[k];
   }
-  O.rev = { start: O.start, n: O.n, nc: O.nc, ids: O.ids, x: O.x, y: O.y, eptr: cnt, tgt, ws, extSlot,
-            ex: inE ? inE.x : new Int32Array(0), ey: inE ? inE.y : new Int32Array(0), core: isC };
+  O.rev = adjObj({ start: O.start, n: O.n, nc: O.nc, ids: O.ids, x: O.x, y: O.y, eptr: cnt, tgt, ws, wd, extSlot,
+                   ex: inE ? inE.x : new Int32Array(0), ey: inE ? inE.y : new Int32Array(0), core: isC });
   return O.rev;
 }
 
@@ -295,6 +365,7 @@ function adjOf(M, u, useCore, out, rev = false) {
 // rev: po obrácených hranách; pred: pole předchůdců (trasy); stop: Set cílových uzlů – po jejich
 // usazení se skončí
 function dijkstra(M, srcNodes, srcTimes, limit, useCore = false, rev = false, pred = null, stop = null) {
+  if (!stop && limit * 10 < (1 << 18) - 70000) return dijkstraB(M, srcNodes, srcTimes, limit, useCore, rev, pred);
   const dist = M.dist, H = M.heap, vis = new IntList();
   H.n = 0;
   for (let i = 0; i < srcNodes.length; i++) {
@@ -322,6 +393,40 @@ function dijkstra(M, srcNodes, srcTimes, limit, useCore = false, rev = false, pr
       if (nd <= limit && nd < dist[v]) {
         if (dist[v] === INF) vis.push(v);
         dist[v] = nd; H.push(nd, v);
+        if (pred) pred[v] = u;
+      }
+    }
+  }
+  return vis.view().slice();
+}
+
+// Dijkstra s frontou po kbelících 0,1 s (izochrony; trasy se zastavením u cíle používají haldu)
+function dijkstraB(M, srcNodes, srcTimes, limit, useCore, rev, pred) {
+  const dist = M.dist, Q = M.buckets || (M.buckets = new Buckets()), vis = new IntList();
+  Q.clear();
+  for (let i = 0; i < srcNodes.length; i++) {
+    const s = srcNodes[i], t = Math.fround(srcTimes[i]);
+    if (t <= limit && t < dist[s]) { if (dist[s] === INF) vis.push(s); dist[s] = t; Q.pushF(t, s); if (pred) pred[s] = -1; }
+  }
+  const core = useCore && !!M.core, cl = M.coreLocal;
+  let ts = -1, te = -1, T = null, C = null;
+  while (Q.n) {
+    const u = Q.pop(), d = Q.ftop;
+    if (d > dist[u]) continue;
+    if (u < ts || u >= te) {
+      const ti = tileOf(M, u);
+      ts = M.starts[ti]; te = ts + M.index[ti][1];
+      T = M.tiles[ti] || null; C = !T && core ? M.core[ti] || null : null;
+      if (rev) { if (T) T = revOf(M, T); else if (C) C = revOf(M, C); }
+    }
+    let O, li;
+    if (T) { O = T; li = u - ts; } else if (C && (li = cl[u]) >= 0) O = C; else continue;
+    const tgt = O.tgt, ws = O.ws;
+    for (let e = O.eptr[li], e1 = O.eptr[li + 1]; e < e1; e++) {
+      const v = tgt[e], nd = Math.fround(d + ws[e]);
+      if (nd <= limit && nd < dist[v]) {
+        if (dist[v] === INF) vis.push(v);
+        dist[v] = nd; Q.pushF(nd, v);
         if (pred) pred[v] = u;
       }
     }
@@ -422,21 +527,25 @@ function buildResult(M, visited, budget, ox, oy, lat, useCore = false) {
   // dosažené uzly v načtených dlaždicích (podle meze rychlosti tam leží všechny dosažené)
   const L = sorted.length, reached = new Int32Array(L), X0 = new Float32Array(L), Y0 = new Float32Array(L);
   const objs = new Array(L), loc = new Int32Array(L), kind = new Uint8Array(L), adj = [null, 0, 0];
-  let nR = 0, coarse = 0;
+  let nR = 0, coarse = 0, eTot = 0;   // eTot: horní mez počtu úseků -> pole úseků předem
+  const midSeen = new Set();
   for (let i = 0; i < L; i++) {
     const u = sorted[i];
     if (!(dist[u] <= budget) || !adjOf(M, u, core, adj)) continue;
     const O = adj[0], li = adj[1];
     slotOf[u] = nR; reached[nR] = u; objs[nR] = O; loc[nR] = li; kind[nR] = adj[2]; coarse += adj[2];
     X0[nR] = O.x[li] - ox; Y0[nR] = O.y[li] - oy; nR++;
+    eTot += O.eptr[li + 1] - O.eptr[li];
+    if (adj[2] === 0 && O.mid && !midSeen.has(O)) { midSeen.add(O); eTot += O.mid.k; }
   }
   const hasEdge = (j, u) => {   // má dosažený uzel j hranu do u (silnici, ne zkratku jádra)?
     const O = objs[j], l = loc[j], k1 = O.eptr[l + 1], isC = kind[j] === 1;
     for (let k = O.eptr[l]; k < k1; k++) if (O.tgt[k] === u && (!isC || O.ef[k])) return true;
     return false;
   };
-  const ea = new IntList(nR * 2), eb = new IntList(nR * 2), ewl = new IntList(nR * 2), ehl = new IntList(nR * 2);
-  const ecl = new IntList(nR * 2), farIdx = new Map(), farXY = [];
+  const EA0 = new Uint32Array(eTot), EB0 = new Uint32Array(eTot), EW0 = new Uint16Array(eTot);
+  const EH0 = new Uint8Array(eTot), EC0 = new Uint8Array(eTot), farIdx = new Map(), farXY = [];
+  let m = 0;   // počet úseků
   const nt = new Uint16Array(nR);
   for (let i = 0; i < nR; i++) {
     const u = reached[i], O = objs[i], li = loc[i], isC = kind[i] === 1, tu = dist[u];
@@ -446,12 +555,12 @@ function buildResult(M, visited, budget, ox, oy, lat, useCore = false) {
       const v = O.tgt[e], tv = dist[v], pv = tv <= budget ? slotOf[v] : -1;
       // dřív dosažený je v: úsek vydá v, pokud má opačnou hranu v -> u (jinak jednosměrka)
       if (pv >= 0 && !(tu < tv || (tu === tv && u < v)) && hasEdge(pv, u)) continue;
-      ea.push(i);
-      ehl.push(!isC && O.hide && (O.hide[e >> 3] >> (e & 7)) & 1 ? 1 : 0);
-      ewl.push(Math.min(NONE16 - 1, Math.max(1, Math.ceil(O.ws[e]))));   // čas úseku (i pro spojování výpočtů)
+      EA0[m] = i;
+      EH0[m] = !isC && O.hide && (O.hide[e >> 3] >> (e & 7)) & 1 ? 1 : 0;
+      EW0[m] = Math.min(NONE16 - 1, Math.max(1, Math.ceil(O.ws[e])));   // čas úseku (i pro spojování výpočtů)
       const f = isC ? O.ef[e] : O.cls ? O.cls[e] : -1;
-      ecl.push(f < 0 || !drawBit || (f & drawBit) ? 1 : 0);
-      if (pv >= 0) { eb.push(pv); continue; }
+      EC0[m] = f < 0 || !drawBit || (f & drawBit) ? 1 : 0;
+      if (pv >= 0) { EB0[m++] = pv; continue; }
       // vzdálený konec částečně dosaženého úseku (souřadnice z dlaždice, nebo z tabulky
       // cílů mimo dlaždici – sousední dlaždice nemusí být načtená)
       let j = farIdx.get(v);
@@ -463,7 +572,7 @@ function buildResult(M, visited, budget, ox, oy, lat, useCore = false) {
         else { const lv = M.coreLocal[v]; xy = [O.x[lv], O.y[lv]]; }
         j = nR + farXY.length; farIdx.set(v, j); farXY.push(xy);
       }
-      eb.push(j);
+      EB0[m++] = j;
     }
   }
   for (let i = 0; i < nR; i++) slotOf[reached[i]] = -1;
@@ -483,8 +592,8 @@ function buildResult(M, visited, budget, ox, oy, lat, useCore = false) {
       const ia = nR + farXY.length + mxy.length, tb = first ? t2 : t1;
       mxy.push(first ? [D.x1[k], D.y1[k]] : [D.x2[k], D.y2[k]], first ? [D.x2[k], D.y2[k]] : [D.x1[k], D.y1[k]]);
       mt.push(Math.ceil(first ? t1 : t2), tb <= budget ? Math.ceil(tb) : NONE16);
-      ea.push(ia); eb.push(ia + 1); ehl.push(0); ecl.push(1);
-      ewl.push(Math.min(NONE16 - 1, Math.max(1, Math.ceil(D.t[k] / 10))));
+      EA0[m] = ia; EB0[m] = ia + 1; EH0[m] = 0; EC0[m] = 1;
+      EW0[m++] = Math.min(NONE16 - 1, Math.max(1, Math.ceil(D.t[k] / 10)));
     }
   }
   const N = nR + farXY.length + mxy.length;
@@ -492,14 +601,13 @@ function buildResult(M, visited, budget, ox, oy, lat, useCore = false) {
   X.set(X0.subarray(0, nR)); Y.set(Y0.subarray(0, nR)); NT.set(nt);
   for (let k = 0; k < farXY.length; k++) { X[nR + k] = farXY[k][0] - ox; Y[nR + k] = farXY[k][1] - oy; }
   for (let k = 0, o = nR + farXY.length; k < mxy.length; k++) { X[o + k] = mxy[k][0] - ox; Y[o + k] = mxy[k][1] - oy; NT[o + k] = mt[k]; }
-  const EA = Uint32Array.from(ea.view()), EB = Uint32Array.from(eb.view()), EW = Uint16Array.from(ewl.view());
-  const EH = Uint8Array.from(ehl.view()), EC = Uint8Array.from(ecl.view());
+  const EA = EA0.slice(0, m), EB = EB0.slice(0, m), EW = EW0.slice(0, m), EH = EH0.slice(0, m), EC = EC0.slice(0, m);
   // dosah naráží na okraj dat (= státní hranice)?
-  const m = 1500 * scaleAt(lat), [x0, y0, x1, y1] = M.extent;
+  const mg = 1500 * scaleAt(lat), [x0, y0, x1, y1] = M.extent;
   let clipped = false;
   for (let i = 0; i < nR && !clipped; i++) {
     const x = X[i] + ox, y = Y[i] + oy;
-    if (x < x0 + m || x > x1 - m || y < y0 + m || y > y1 - m) clipped = true;
+    if (x < x0 + mg || x > x1 - mg || y < y0 + mg || y > y1 - mg) clipped = true;
   }
   return { a: { nx: X, ny: Y, nt: NT, ea: EA, eb: EB, ew: EW, eh: EH, ec: EC }, clipped, segments: EA.length, coarse,
            drawOnly: mxy.length };
@@ -528,17 +636,22 @@ async function getStops(acc = ACC) {
   return S;
 }
 async function loadStops(acc) {
-  const r = new Reader(await fetchBin(dataUrl("transit/stops.bin.gz"), acc), "TR03");
+  const buf = await fetchBin(dataUrl("transit/stops.bin.gz"), acc);
+  const pk = String.fromCharCode(...new Uint8Array(buf, 0, 4)) === "TR04";   // TR04: po bajtových rovinách
+  const r = new Reader(buf, pk ? "TR04" : "TR03");
   const n = r.u32(), nfp = r.u32();
+  const A = (T, k) => (pk ? r.planes(T, k) : r.arr(T, k));
   const ds = (a) => Float64Array.from(a, v => v * 0.1);
-  STOPS = {
-    n, node: r.arr(Int32Array, n), off: ds(r.arr(Uint16Array, n)),
-    slack: Int32Array.from(r.arr(Uint16Array, n)), sx: r.arr(Int32Array, n), sy: r.arr(Int32Array, n),
-    fpPtr: r.arr(Uint32Array, n + 1), fpTo: r.arr(Uint32Array, nfp), fpTime: r.arr(Uint16Array, nfp),
-  };
+  const cum = (a) => { for (let i = 1; i < a.length; i++) a[i] += a[i - 1]; return a; };   // rozdíly -> hodnoty
+  const node = A(Int32Array, n), off = ds(A(Uint16Array, n)), slack = Int32Array.from(A(Uint16Array, n));
+  const sx = pk ? cum(A(Int32Array, n)) : A(Int32Array, n), sy = pk ? cum(A(Int32Array, n)) : A(Int32Array, n);
+  let fpPtr;
+  if (pk) { const len = r.planes(Uint32Array, n); fpPtr = new Uint32Array(n + 1); for (let i = 0; i < n; i++) fpPtr[i + 1] = fpPtr[i] + len[i]; }
+  else fpPtr = r.arr(Uint32Array, n + 1);
+  STOPS = { n, node, off, slack, sx, sy, fpPtr, fpTo: A(Uint32Array, nfp), fpTime: A(Uint16Array, nfp) };
   // kombinovaná docházka: uzel sítě kola/auta a čas od něj na nástupiště (zamknout, zaparkovat)
   STOPS.acc = {};
-  for (const m of ["bike", "car"]) STOPS.acc[m] = { node: r.arr(Int32Array, n), off: ds(r.arr(Uint16Array, n)) };
+  for (const m of ["bike", "car"]) STOPS.acc[m] = { node: A(Int32Array, n), off: ds(A(Uint16Array, n)) };
   return STOPS;
 }
 
@@ -777,57 +890,67 @@ function kth(a, o, K, k) {
 // rozvinutí zlepšila, a při každém zlepšení se zařadí znovu (label-correcting) –
 // výsledek je přesně jako K samostatných Dijkstrů, ale halda se projde jen jednou.
 // egressCore vrací navštívené uzly a jejich vektory časů; egressFinish z nich udělá percentil.
+const NO_D = 0x3fffffff;   // nedosaženo (desetiny sekundy)
 function egressCore(W, sources, K, budget, rev = false) {
+  // časy v celých desetinách sekundy: hrany je v datech mají přesně, celočíselná aritmetika je
+  // rychlejší než float32 a fronta po kbelících 0,1 s (Dial) levnější než binární halda
+  const B = Math.round(budget * 10);
   const slotOf = W.slotOf || (W.slotOf = new Int32Array(W.n).fill(-1));
   const nodes = new IntList(1 << 16);
-  let cap = 1 << 16, vals = new Float32Array(cap * K).fill(INF), pend = new Float32Array(cap).fill(INF);
+  // pole se drží mezi výpočty (W.egBuf): až ~20 MB na výpočet by jinak zaměstnalo úklid paměti;
+  // po výpočtu se vrátí do stavu NO_D jen použitá část (egressVector)
+  const buf = W.egBuf && W.egBuf.K === K ? W.egBuf : (W.egBuf = { K, cap: 1 << 16, vals: null, pend: null });
+  if (!buf.vals) { buf.vals = new Int32Array(buf.cap * K).fill(NO_D); buf.pend = new Int32Array(buf.cap).fill(NO_D); }
+  let cap = buf.cap, vals = buf.vals, pend = buf.pend;
   const slot = (u) => {
     let s = slotOf[u];
     if (s >= 0) return s;
     s = nodes.n;
     if (s === cap) {
-      const v2 = new Float32Array(cap * 2 * K); v2.set(vals); v2.fill(INF, cap * K); vals = v2;
-      const p2 = new Float32Array(cap * 2); p2.set(pend); p2.fill(INF, cap); pend = p2;
+      const v2 = new Int32Array(cap * 2 * K); v2.set(vals); v2.fill(NO_D, cap * K); vals = v2;
+      const p2 = new Int32Array(cap * 2); p2.set(pend); p2.fill(NO_D, cap); pend = p2;
       cap *= 2;
+      Object.assign(buf, { cap, vals, pend });
     }
     slotOf[u] = s; nodes.push(u);
     return s;
   };
-  const H = W.heap;
-  H.n = 0;
+  const Q = W.buckets || (W.buckets = new Buckets());
+  Q.clear();
   for (const [u, vec] of sources) {
     const s = slot(u), b = s * K;
-    let mn = INF;
+    let mn = NO_D;
     for (let k = 0; k < K; k++) {
-      const x = Math.fround(vec[k]);
-      if (x <= budget && x < vals[b + k]) { vals[b + k] = x; if (x < mn) mn = x; }
+      const x = Math.round(vec[k] * 10);
+      if (x <= B && x < vals[b + k]) { vals[b + k] = x; if (x < mn) mn = x; }
     }
-    if (mn < pend[s]) { pend[s] = mn; H.push(pend[s], s); }
+    if (mn < pend[s]) { pend[s] = mn; Q.push(mn, s); }
   }
-  let T = null;
-  while (H.n) {
-    const s = H.pop();
-    if (H.top !== pend[s]) continue;   // zastaralý záznam: uzel se mezitím rozvinul s menším klíčem
-    pend[s] = INF;
+  let T = null, wd = null;
+  while (Q.n) {
+    const s = Q.pop();
+    if (Q.top !== pend[s]) continue;   // zastaralý záznam: uzel se mezitím rozvinul s menším klíčem
+    pend[s] = NO_D;
     const u = nodes.a[s];
     if (!T || u < T.start || u >= T.start + T.n) {
       T = W.tiles[tileOf(W, u)];
       if (!T) continue;
       if (rev) T = revOf(W, T);
+      wd = T.wd;
     }
-    const li = u - T.start, b = s * K;
-    let lo = INF;
+    const li = u - T.start, b = s * K, tgt = T.tgt;
+    let lo = NO_D;
     for (let k = 0; k < K; k++) if (vals[b + k] < lo) lo = vals[b + k];
     for (let e = T.eptr[li], e1 = T.eptr[li + 1]; e < e1; e++) {
-      const w = T.ws[e];
-      if (lo + w > budget) continue;
-      const v = T.tgt[e], vs = slot(v), vb = vs * K;   // slot() může zvětšit pole -> číst až po něm
-      let mn = INF;
+      const w = wd[e];
+      if (lo + w > B) continue;
+      const vs = slot(tgt[e]), vb = vs * K;   // slot() může zvětšit pole -> číst až po něm
+      let mn = NO_D;
       for (let k = 0; k < K; k++) {
-        const nd = Math.fround(vals[b + k] + w);
-        if (nd < vals[vb + k] && nd <= budget) { vals[vb + k] = nd; if (nd < mn) mn = nd; }
+        const nd = vals[b + k] + w;
+        if (nd < vals[vb + k] && nd <= B) { vals[vb + k] = nd; if (nd < mn) mn = nd; }
       }
-      if (mn < pend[vs]) { pend[vs] = mn; H.push(pend[vs], vs); }
+      if (mn < pend[vs]) { pend[vs] = mn; Q.push(mn, vs); }
     }
   }
   const vis = nodes.view().slice();
@@ -837,14 +960,14 @@ function egressCore(W, sources, K, budget, rev = false) {
 
 // v W.dist nechá zvolený percentil přes odjezdy, ve W.egressMin nejlepší odjezd (pro hranici
 // načtené oblasti – kterýkoli odjezd může dojít nejdál); vrací navštívené uzly
-function egressFinish(W, vis, vals, K, budget, kk) {
+function egressFinish(W, vis, vals, K, budget, kk) {   // vals v desetinách sekundy
   const dist = W.dist, mins = new Float32Array(vis.length);
   for (let i = 0; i < vis.length; i++) {
-    let m = INF;
+    let m = NO_D;
     for (let k = i * K, k1 = k + K; k < k1; k++) if (vals[k] < m) m = vals[k];
-    mins[i] = m;
+    mins[i] = m < NO_D ? m * 0.1 : INF;
     const t = kth(vals, i * K, K, kk);
-    dist[vis[i]] = t <= budget ? t : INF;
+    dist[vis[i]] = t < NO_D && t * 0.1 <= budget ? t * 0.1 : INF;
   }
   W.egressMin = mins;
   return vis;
@@ -854,7 +977,10 @@ function egressFinish(W, vis, vals, K, budget, kk) {
 // bez zrychlení – každý musí projít celé dosažené okolí a přesun vektorů a spojení sní zbytek.)
 async function egressVector(W, sources, K, budget, kk, rev) {
   const r = egressCore(W, sources, K, budget, rev);
-  return egressFinish(W, r.vis, r.vals, K, budget, kk);
+  const out = egressFinish(W, r.vis, r.vals, K, budget, kk);
+  W.egBuf.vals.fill(NO_D, 0, r.vis.length * K);   // pole pro příští výpočet
+  W.egBuf.pend.fill(NO_D, 0, r.vis.length);
+  return out;
 }
 
 // port izochrony/transit.py: transit_times (percentil přes odjezdy v okně, po minutě)
@@ -1026,7 +1152,7 @@ async function routeRoad(M, mx, my, lat, tx, ty, limit, rev, standalone = false)
 
 // Trasa do kliknutého bodu pro výpočet q (stejné parametry jako izochrona). Vrací čáru po úsecích
 // (EPSG:3857) a popis úseků pro panel.
-async function route(q, target, say) {
+async function routeImpl(q, target, say) {
   ACC = { ms: 0, bytes: 0 };
   await loadMeta();
   // navigace: úsek z q.from (jinak z výchozího bodu výpočtu), bez vazby na izochronu. Do bodu (arrive):
@@ -1308,7 +1434,7 @@ function lodOf(rs) {
   const l = rs.map(r => r.meta.lod).filter(Boolean);
   return l.length ? { z: Math.min(...l.map(x => x.z)), coarse: l.reduce((p, x) => p + x.coarse, 0) } : undefined;
 }
-function combine(rs, op) {
+function combineResults(rs, op) {
   const P = META.params, lat = rs[0].meta.origin[1], sc = 1 / Math.cos(lat * Math.PI / 180);
   const cost = P.offnet_detour / (P.walk_kmh / 3.6) / sc;   // s chůze na jednotku 3857
   const K = rs.length;
@@ -1569,7 +1695,7 @@ function mergeResults(r1, r2) {
 const ACCESS_LABEL = { bike: "kolem", car: "autem" };
 const RAIL = 2;   // route_type vlaku
 
-async function compute(q, say, onPartial) {
+async function computeImpl(q, say, onPartial) {
   const t0 = performance.now();
   ACC = { ms: 0, bytes: 0 };
   const acc = ACC;
@@ -1672,50 +1798,76 @@ async function compute(q, say, onPartial) {
   return { origin: [mx, my], budget, meta, a: res.a, parts };
 }
 
-const transfer = (r) => [r.a.nx.buffer, r.a.ny.buffer, r.a.nt.buffer, r.a.ea.buffer, r.a.eb.buffer, r.a.ew.buffer,
-                         r.a.eh.buffer, r.a.ec.buffer];
+// ================================================================ veřejné API
+// Výpočty jdou za sebou: sdílejí pole časů v sítích (M.dist), která mezi čekáním na data drží
+// rozpracovaný výsledek. Souběžná volání compute/route se proto řadí do fronty; skipIf se zeptá,
+// až výpočet přijde na řadu (worker tak přeskočí dotazy, které mezitím nahradil novější).
 
-self.onmessage = async (ev) => {
-  const d = ev.data;
-  if (d.cmd === "combine") {   // spojení výpočtů (mimo hlavní vlákno stránky)
-    try {
-      await loadMeta();
-      const r = combine(d.rs, d.op);
-      self.postMessage({ cid: d.cid, combined: r }, [r.a.nx.buffer, r.a.ny.buffer, r.a.nt.buffer, r.a.ea.buffer,
-                                                      r.a.eb.buffer, r.a.ew.buffer, r.a.eh.buffer, r.a.ec.buffer]);
-    } catch (e) {
-      self.postMessage({ cid: d.cid, error: String(e && e.message || e) });
-    }
-    return;
+export class Superseded extends Error {
+  constructor() { super("superseded"); this.name = "Superseded"; }
+}
+let queue = Promise.resolve();
+function serial(task, skipIf) {
+  const run = queue.then(() => { if (skipIf && skipIf()) throw new Superseded(); return task(); });
+  queue = run.catch(() => {});
+  return run;
+}
+const noop = () => {};
+
+// výchozí hodnoty dotazu a kontrola (popis polí: DOCS.md, „Dotaz“)
+async function normalize(q) {
+  await loadMeta();
+  if (!q || !Number.isFinite(q.lat) || !Number.isFinite(q.lon)) throw new Error("Dotaz potřebuje lat a lon (WGS84)");
+  const modes = [...Object.keys(META.modes), ...(META.transit && META.modes.walk ? ["transit"] : [])];
+  if (!modes.includes(q.mode)) throw new Error(`Neznámý způsob dopravy „${q.mode}“ (data mají: ${modes.join(", ")})`);
+  const out = { minutes: 30, windowS: 600, percentile: 50, ...q };
+  if (out.mode === "transit") {
+    if (out.date === undefined) out.date = META.transit.dates[0];
+    if (out.depS === undefined) out.depS = 8 * 3600;
+    if (!META.transit.dates.includes(out.date)) throw new Error(`Jízdní řád pro ${out.date} není (data: ${META.transit.from} – ${META.transit.to})`);
   }
-  if (d.cmd === "prefetch") {  // na pozadí: jízdní řád dne, zastávky, index pěší sítě
-    try {
-      await loadMeta();
-      if (d.what === "transit" && META.transit) {
-        await Promise.all([getStops(null), getTT(d.date || META.transit.dates[0], null), getMode("walk", null)]);
-      }
-    } catch (e) { /* předčtení je jen optimalizace */ }
-    return;
+  return out;
+}
+
+/** Nastaví zdroj dat – před prvním výpočtem. data: adresa složky s meta.json (končí "/"),
+ *  fetch: vlastní funkce místo globálního fetch (Node, testy, jiné úložiště). */
+export function configure({ data, fetch: fetchFn } = {}) {
+  if (META && data !== undefined && String(data) !== BASE) throw new Error("configure(): data už jsou načtená z jiné adresy");
+  if (data !== undefined) BASE = String(data).endsWith("/") ? String(data) : String(data) + "/";
+  if (fetchFn) FETCH = fetchFn;
+}
+
+/** Izochrona (z bodu nebo do bodu): časy v uzlech sítě a úseky ke kreslení. */
+export function compute(query, { onProgress = noop, onPartial = null, skipIf = null } = {}) {
+  return serial(async () => computeImpl(await normalize(query), onProgress, onPartial), skipIf);
+}
+
+/** Trasa do bodu (nebo z bodu do výchozího bodu dotazu, když query.arrive), u MHD varianty spojů. */
+export function route(query, target, { onProgress = noop, skipIf = null } = {}) {
+  return serial(async () => routeImpl(await normalize(query), target, onProgress), skipIf);
+}
+
+/** Spojení výsledků compute: "any" = dosažitelné aspoň jedním (nejrychlejší čas), "all" = všemi. */
+export async function combine(results, op = "any") {
+  await loadMeta();
+  return combineResults(results, op);
+}
+
+/** Načte data dopředu (na pozadí, nezdržuje výpočty): "transit" = zastávky, jízdní řád dne, pěší síť. */
+export async function prefetch(what = "transit", date = null) {
+  await loadMeta();
+  if (what === "transit" && META.transit) {
+    await Promise.all([getStops(null), getTT(date || META.transit.dates[0], null), getMode("walk", null)]);
+  } else if (META.modes[what]) {
+    await getMode(what, null);
   }
-  const { id, q, chan } = d;
-  latestOf.set(chan, id);
-  if (!d.low) mainSeq++;
-  const seq0 = mainSeq;
-  queue = queue.then(async () => {
-    // nízká priorita (časy tras pro ostatní způsoby): přeskočit, když mezitím přišel jiný dotaz
-    if (latestOf.get(chan) !== id || (d.low && seq0 !== mainSeq)) { self.postMessage({ id, error: "superseded" }); return; }
-    const say = (text) => self.postMessage({ id, progress: text });
-    const partial = (r) => self.postMessage({ id, partial: r }, transfer(r));
-    try {
-      if (d.cmd === "route") { self.postMessage({ id, result: await route(q, d.target, say) }); return; }
-      const r = await compute(q, say, partial);
-      self.postMessage({ id, result: r }, transfer(r));
-    } catch (e) {
-      self.postMessage({ id, error: String(e && e.message || e) });
-    }
-  });
-};
-// Výpočty se řadí za sebe: sdílejí pole časů v sítích (M.dist), která mezi čekáním na data
-// můžou držet rozpracovaný výsledek. Novější dotaz téhož kanálu (vrstvy) starší přeskočí.
-let queue = Promise.resolve(), mainSeq = 0;
-const latestOf = new Map();
+}
+
+/** Pole výsledku, která jde předat postMessage bez kopírování. */
+export const transferables = (r) => ["nx", "ny", "nt", "ea", "eb", "ew", "eh", "ec"]
+  .map(k => r.a[k] && r.a[k].buffer).filter(Boolean);
+
+export { loadMeta, toMerc };
+
+/** Vnitřní funkce pro testy a pokusy – nejsou stabilní API. */
+export const internals = { getMode, getStops, getTT, getNames, dijkstra, resetDist, originSources, nearest, scaleAt };

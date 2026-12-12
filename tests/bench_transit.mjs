@@ -1,18 +1,14 @@
 // Časy výpočtu MHD v Node nad exportovanými daty (site/).
 // Použití: node tests/bench_transit.mjs <site-dir> '<json se seznamem dotazů>'
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { engineFor } from "./engine_node.mjs";
 
 const [, , siteDir, queriesJson] = process.argv;
+const E = engineFor(siteDir);
 const queries = JSON.parse(queriesJson);
-globalThis.self = {};
-globalThis.fetch = async (url) => new Response(await readFile(join(siteDir, String(url).split("?")[0])));
-const src = await readFile(new URL("../web/worker.js", import.meta.url), "utf8");
-const engine = new Function(src.replace('"use strict";', "") + "; return { compute };")();
 for (const q of queries) {
   for (let rep = 0; rep < (q.reps || 2); rep++) {
     const t = performance.now();
-    const r = await engine.compute(q, () => {});
+    const r = await E.compute(q);
     let reached = 0;
     for (const v of r.a.nt) if (v !== 65535) reached++;
     const m = r.meta;

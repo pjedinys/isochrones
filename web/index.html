@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Izochrony ČR</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -233,8 +234,9 @@
   <div id="map"></div>
 </div>
 <div id="hover"></div>
-<script>
-"use strict";
+<script type="module">
+// Aplikace (mapa a panel). Výpočty dělá engine (engine/: modul + Web Worker), viz engine/README.md.
+import { IsochroneEngine, isSuperseded } from "./engine/client.js";
 const R = 6378137, HALF = Math.PI * R;
 const toMerc = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
 const PALETTE = ["#0f9d58", "#7cb342", "#e6b800", "#f57c00", "#e53935", "#8e24aa", "#3949ab"];
@@ -262,7 +264,7 @@ let meta = null, data = null, cuts = [];
 const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.8, 15.47], 8);
 // podklad: jen ortofoto ČÚZK s popisky (bez přepínače podkladů)
 L.tileLayer("https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
-            { maxZoom: 20, attribution: "Ortofoto a popisky © ČÚZK" }).addTo(map);
+            { maxZoom: 20, bounds: [[48.4, 11.9], [51.2, 19.0]], attribution: "Ortofoto a popisky © ČÚZK" }).addTo(map);   // mimo ČR dlaždice nejsou (404)
 // Popisky: ČÚZK Geonames (obce, části obcí, řeky a vodní plochy) a RÚIAN (názvy ulic bez čar ulic, bílé
 // s tmavým lemem). Dlaždice dlaždicové služby s popisky ČÚZK nemá – ArcGIS „export“ vykreslí obrázek na
 // celý výřez (po dlaždicích by se popisky na hranách ořezávaly), po posunu mapy se vymění.
@@ -300,6 +302,7 @@ const LabelLayer = L.Layer.extend({
   onRemove(m) { m.off("moveend", this._update, this); if (this.img) this.img.remove(); },
   _update() {
     const m = this._map, b = m.getBounds(), sz = m.getSize();
+    if (!sz.x || !sz.y) return;   // mapa ještě nemá rozměr (služba by vrátila 400)
     const dpr = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(sz.x, sz.y, 1));   // ostré písmo, služba max. 4096 px
     const [x0, y0] = toMerc(b.getWest(), b.getSouth()), [x1, y1] = toMerc(b.getEast(), b.getNorth());
     const q = new URLSearchParams({ bbox: [x0, y0, x1, y1].map(v => v.toFixed(1)).join(","), bboxSR: 3857, imageSR: 3857,
@@ -412,27 +415,12 @@ function draw(ctx, size, X) {
   for (let b = nb - 1; b >= 0; b--) { ctx.strokeStyle = cont ? CONT_LUT[b] : PALETTE[b % PALETTE.length]; ctx.stroke(paths[b]); }
 }
 
-// ------------------------------------------------------------------ výpočet ve Web Workeru
-const worker = new Worker("worker.js");
-let reqId = 0;
-const pending = new Map();
-worker.onmessage = (ev) => {
-  if (ev.data.cid) {   // spojení výpočtů
-    const c = combines.get(ev.data.cid);
-    combines.delete(ev.data.cid);
-    if (c) ev.data.error ? c.reject(new Error(ev.data.error)) : c.resolve(ev.data.combined);
-    return;
-  }
-  const { id, progress, partial, result, error } = ev.data, p = pending.get(id);
-  if (!p) return;
-  if (progress) { if (!p.quiet) setStatus(progress); return; }
-  if (partial) { if (p.onPartial) p.onPartial(partial); return; }
-  pending.delete(id);
-  error ? p.reject(new Error(error)) : p.resolve(result);
-};
-function computeInWorker(q, chan, onPartial, quiet = false) {
-  const id = ++reqId;
-  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject, onPartial, quiet }); worker.postMessage({ id, q, chan }); });
+// ------------------------------------------------------------------ výpočet (engine ve Web Workeru)
+// engine/worker.js, data ze složky data/ vedle stránky; dva workery: porovnání A × B počítá souběžně
+const engine = new IsochroneEngine({ workers: 2 });
+const prefetchTransit = () => engine.prefetch("transit", $("date").value).catch(() => {});   // jen optimalizace
+function computeInWorker(q, chan, onPartial, quiet = false) {   // kanál = výpočet (vrstva): novější přeskočí starší
+  return engine.compute(q, { channel: chan, onPartial: onPartial || undefined, onProgress: quiet ? undefined : (t) => setStatus(t) });
 }
 // trvalá mezipaměť dat (sw.js); první návštěva ji jen naplní
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -533,7 +521,7 @@ async function run(live = false) {
     }));
     if (seq === runSeq) show();
   } catch (e) {
-    if (e.message !== "superseded" && seq === runSeq) setStatus(e.message, true);
+    if (!isSuperseded(e) && seq === runSeq) setStatus(e.message, true);
   } finally {
     busy = false;
     if (again) { again = false; run(true); }
@@ -541,11 +529,9 @@ async function run(live = false) {
 }
 
 let combineSeq = 0;
-const combines = new Map();
-function combineInWorker(rs, op) {   // spojení počítá worker (stránka mezitím nezamrzne); posílá kopie
-  const cid = ++combineSeq;
-  const plain = rs.map(r => ({ origin: r.origin, budget: r.budget, meta: r.meta, parts: r.parts, a: r.a }));
-  return new Promise((resolve, reject) => { combines.set(cid, { resolve, reject }); worker.postMessage({ cmd: "combine", cid, rs: plain, op }); });
+function combineInWorker(rs, op) {   // spojení počítá engine ve workeru (stránka mezitím nezamrzne)
+  combineSeq++;
+  return engine.combine(rs, op);
 }
 async function show() {
   saveHash();
@@ -724,12 +710,8 @@ const kmBetween = (a, b) => {
   return Math.hypot(x, y) * 6371;
 };
 
-function routeInWorker(q, target, chan = "route", low = false) {
-  const id = ++reqId;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, quiet: true });
-    worker.postMessage({ id, q, chan, cmd: "route", target, low });
-  });
+function routeInWorker(q, target, chan = "route", low = false) {   // u workeru aktivního výpočtu (má data okolí)
+  return engine.route(q, target, { channel: chan, low, near: cur().id });
 }
 
 const pickOpt = (r, i) => { const o = r.options[i]; return { ...r, selected: i, legs: o.legs, depart: o.depart, arrive: o.arrive, total: o.arrive - o.depart }; };
@@ -772,7 +754,7 @@ async function computeRoute() {
     box.classList.remove("busy");
     drawRoute(routeData); describeRoute(routeData); updateModeTimes(routeData);
   } catch (e) {
-    if (seq !== routeSeq || e.message === "superseded") return;
+    if (seq !== routeSeq || isSuperseded(e)) return;
     routeData = routeFirst = null;
     routeLayer.clearLayers();
     box.classList.remove("busy");
@@ -923,7 +905,7 @@ function updateModeTimes(r) {
       modeTimes.t[m] = res.options ? res.options[0].arrive - res.options[0].depart : res.total;
       renderModeTimes();
     }, e => {
-      if (e.message === "superseded" || modeTimes.key !== key) return;
+      if (isSuperseded(e) || modeTimes.key !== key) return;
       modeTimes.t[m] = null; renderModeTimes();
     });
   }
@@ -1069,7 +1051,7 @@ function activate(i) {
 function setMode(m, fetchNow = true) {
   cur().mode = m;
   if (layers.length === 1 && colorMode !== "cont") $("minutes").value = DEFAULT_MIN[m];
-  if (m === "transit") worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value });
+  if (m === "transit") prefetchTransit();
   reflect();
   if (fetchNow) run();
 }
@@ -1163,7 +1145,7 @@ function applyHash(available) {
 }
 
 async function init() {
-  meta = await (await fetch("data/meta.json")).json();
+  meta = await engine.meta();
   const modes = Object.keys(meta.modes);
   if (meta.transit && modes.includes("walk")) modes.push("transit");
   document.querySelectorAll("#modes button").forEach(b => { b.disabled = !modes.includes(b.dataset.mode); });
@@ -1175,7 +1157,7 @@ async function init() {
   if (applyHash(modes)) {   // odkaz se stavem
     if (timeNow) syncNow();
     reflect();
-    if (layers.some(l => l.mode === "transit")) worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value });
+    if (layers.some(l => l.mode === "transit")) prefetchTransit();
     hashReady = true;
     await run();
     if (routePts.length) computeRoute();
@@ -1248,7 +1230,7 @@ $("when").addEventListener("change", () => {
   if (direction === "out") timeNow = false;
   renderWhen(); run();
 }));
-$("date").addEventListener("change", () => worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value }));
+$("date").addEventListener("change", () => prefetchTransit());
 const placeBox = $("place-rows");
 placeBox.addEventListener("focusin", e => {   // pole s fokusem: další klik do mapy ho vyplní
   const k = e.target.dataset && e.target.dataset.k;
