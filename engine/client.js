@@ -102,6 +102,12 @@ export class IsochroneEngine {
     return Promise.all(this._ws.map((_, wi) => this._call(wi, { cmd: "prefetch", what, date })));
   }
 
+  /** Zahřátí spuštěných workerů malým výpočtem na pozadí: query jako u compute (nanejvýš 10 min).
+   *  Přeskočí ho jakýkoli dotaz, který přijde dřív, než začne. */
+  warmup(query) {
+    return Promise.all(this._ws.map((_, wi) => this._call(wi, { cmd: "warmup", q: query }).catch(() => false)));
+  }
+
   /** Ukončí workery; nevyřízené dotazy skončí chybou. */
   terminate() {
     for (const x of this._ws) x.w.terminate();

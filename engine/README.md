@@ -19,7 +19,8 @@ která stačí vystavit na libovolném webovém hostingu. Server ani databáze n
 
 | Soubor | K čemu |
 |---|---|
-| `engine.js` | samotný engine (ES modul): `configure`, `compute`, `route`, `combine`, `prefetch` |
+| `engine.js` | samotný engine (ES modul): `configure`, `compute`, `route`, `combine`, `prefetch`, `warmup` |
+| `egress.wat` | zdroj WebAssembly SIMD pro pěší odchod MHD (v `engine.js` přeložený jako base64) |
 | `worker.js` | engine ve Web Workeru (modul), aby výpočty neblokovaly stránku |
 | `client.js` | API pro hlavní vlákno stránky (`IsochroneEngine`, Promise) nad `worker.js` |
 | `DOCS.md` | úplná dokumentace: dotazy, výsledky, data, algoritmy, výkon |

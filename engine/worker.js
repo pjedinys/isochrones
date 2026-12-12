@@ -10,6 +10,7 @@
  *   { cmd: "route", id, q, target, channel, low }           trasa
  *   { cmd: "combine", id, results, op }                     spojení výsledků ("any" | "all")
  *   { cmd: "prefetch", id, what, date }                     načtení dat dopředu
+ *   { cmd: "warmup", id, q }                                zahřátí malým výpočtem (nízká priorita)
  * Odpovědi: { id, progress } (text), { id, partial } (průběžná izochrona), { id, result }, { id, error }.
  * Výpočty jdou za sebou. Novější dotaz téhož kanálu (channel) starší, který ještě nezačal, přeskočí
  * (error "superseded"); dotaz s low: true přeskočí i jakýkoli novější dotaz bez low.
@@ -37,6 +38,11 @@ self.onmessage = async (ev) => {
         await E.prefetch(d.what, d.date);
         send({ id, result: true });
         return;
+      case "warmup": {   // nízká priorita: přeskočí ho jakýkoli dotaz, který přišel po něm
+        const seq0 = mainSeq;
+        send({ id, result: await E.warmup(d.q, { skipIf: () => seq0 !== mainSeq }) });
+        return;
+      }
       case "combine": {   // mimo frontu: nepoužívá pole sítí
         const r = await E.combine(d.results, d.op);
         send({ id, result: r }, E.transferables(r));

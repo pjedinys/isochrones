@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: data/graph/cz
-          key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/turns.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py', 'izochrony/grade.py', 'izochrony/dem.py', 'izochrony/dem_blocks.json') }}
+          key: graphs-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/osm_graph.py', 'izochrony/turns.py', 'izochrony/contract.py', 'izochrony/profiles.py', 'izochrony/config.py', 'izochrony/grade.py', 'izochrony/dem.py', 'izochrony/dem_blocks.json', 'izochrony/pois.py') }}
           restore-keys: graphs-
 
       - name: Výškopis (jen bez cache, ~250 bloků po 3 MB)
@@ -85,6 +85,7 @@ jobs:
         run: |
           python -m izochrony download --what osm --force
           python -m izochrony build --region cz
+          python -m izochrony.pois
 
       - name: Uložit grafy do cache
         if: steps.build.outcome == 'success'
@@ -100,6 +101,7 @@ jobs:
           fi
           ls -la data/graph/cz/
           test -f data/graph/cz/walk.npz && test -f data/graph/cz/bike.npz && test -f data/graph/cz/car.npz
+          test -f data/graph/cz/pois.json.gz || echo "::warning::Chybí index míst (pois.json.gz) – hledání podle názvu nebude"
 
       - name: Data CIS JŘ z cache (stahují se jen změny)
         uses: actions/cache/restore@v4

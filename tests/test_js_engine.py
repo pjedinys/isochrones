@@ -70,3 +70,22 @@ def test_browser_engine_matches_python():
         for a, b in zip(r["probes"], probes):
             a = math.inf if a is None else a
             assert (math.isinf(a) and math.isinf(b)) or abs(a - b) <= 0.05, (mode, a, b)
+
+
+def test_wasm_egress_matches_js():
+    """Pěší odchod MHD: WebAssembly SIMD (engine/egress.wat) = záložní výpočet v JS, bit po bitu."""
+    meta = json.loads((SITE / "data" / "meta.json").read_text(encoding="utf-8"))
+    if "transit" not in meta:
+        pytest.skip("export bez MHD")
+    day = meta["transit"]["dates"][0]
+    base = {"lat": 50.08755, "lon": 14.42115, "mode": "transit", "date": day, "depS": 8 * 3600, "percentile": 50}
+    queries = [{**base, "minutes": 45, "windowS": 600}, {**base, "minutes": 45, "windowS": 600, "arrive": True},
+               {**base, "minutes": 30, "windowS": 300, "access": "bike", "percentile": 80},
+               {**base, "minutes": 30, "windowS": 0}]
+    out = {}
+    for how in ("wasm", "js"):
+        res = subprocess.run(["node", str(C.ROOT / "tests" / "wasm_check.mjs"), str(SITE), how, json.dumps(queries)],
+                             capture_output=True, text=True, check=True, timeout=600)
+        out[how] = json.loads(res.stdout)
+    assert all(o["simd"] for o in out["wasm"]) and not any(o["simd"] for o in out["js"])
+    assert [o["hash"] for o in out["wasm"]] == [o["hash"] for o in out["js"]]

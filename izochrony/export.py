@@ -403,6 +403,15 @@ def graph_rank(region: str, mode: str) -> np.ndarray:
     return rank
 
 
+def copy_pois(region: str, data: Path):
+    """Index míst pro hledání (izochrony/pois.py, staví se s grafy); bez něj aplikace hledá jen souřadnice."""
+    src = C.GRAPH_DIR / region / "pois.json.gz"
+    if src.exists():
+        shutil.copy2(src, data / "pois.json.gz")
+    else:
+        print(f"  index míst {src} chybí (python -m izochrony.pois) – hledání podle názvu nebude", flush=True)
+
+
 def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("walk", "bike", "car"),
            transit: bool = True, app_only: bool = False, transit_only: bool = False):
     out = Path(out)
@@ -415,6 +424,7 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
         shutil.copy2(f, out / "engine" / f.name)
     (out / "worker.js").unlink(missing_ok=True)     # před rozdělením na engine/ a web/
     (out / ".nojekyll").write_text("")
+    copy_pois(region, data)
     if app_only:
         return
     if transit_only:   # dlaždice grafů beze změny (stejné grafy) – jen jízdní řády a napojení zastávek

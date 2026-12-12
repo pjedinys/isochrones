@@ -24,6 +24,7 @@ py -3.13 -m venv .venv
 .venv\Scripts\python -m izochrony.cisjr        # celostátní jízdní řády CIS JŘ -> GTFS (první běh ~660 MB)
 .venv\Scripts\python -m izochrony gtfs         # sloučení jízdních řádů (~10 s)
 .venv\Scripts\python -m izochrony build        # grafy chůze / kolo / auto pro celou ČR (~8 min)
+.venv\Scripts\python -m izochrony.pois         # místa z OSM pro hledání (obchody, zastávky, ulice, ~2 min)
 .venv\Scripts\python -m izochrony export       # site/ (~2 min, ~115 MB)
 .venv\Scripts\python serve.py --port 8000      # site/ na http://127.0.0.1:8000 (jako Pages)
 ```
@@ -37,17 +38,24 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
 - **Mapa**: dosažené úseky ulic obarvené podle času, po pásmech nebo plynule. V plynulém režimu
   bez časové meze se stupnice přizpůsobí výřezu. Jedna čára na ulici (souběžné chodníky se skryjí,
   nebo nahradí osou ulice). Auto a kolo ukazují v malém měřítku jen hlavní silnice, celou síť
-  od zoomu 12. Podklad je ortofoto ČÚZK s popisky ČÚZK (obce, části obcí, řeky, ulice od zoomu 16)
-  vykreslenými přes ArcGIS `export` na celý výřez.
+  od zoomu 12. Čáry kreslí WebGL2 (úseky jako instance, posun, přiblížení a přebarvení mění jen
+  uniformy: překreslení ~1 ms, i během posunu mapy); bez WebGL2 canvas 2D. Podklad je ortofoto ČÚZK
+  s popisky ČÚZK (obce, části obcí, řeky, ulice od zoomu 16) vykreslenými přes ArcGIS `export` na celý výřez.
 - **Panel podle Google Map**: ikony způsobů s časem trasy, pole Odkud/Kam s prohozením,
-  „+ Přidat zastávku“, přepínač „Odjezd / Příjezd“ a u MHD čas (výchozí „teď“, nebo HH:MM z nabídky
-  či napsaný) s dnem. U MHD výběr „pěšky / autem P+R /
+  „+ Přidat zastávku“, přepínač „Odjezd / Příjezd“ a u MHD tlačítko „Teď“ (výchozí) a čas z nativního
+  výběru (karusel hodin a minut) s dnem. U MHD výběr „pěšky / autem P+R /
   kolo nechat / kolo do vlaku“. Okno odjezdů (10 min) a medián jsou pevné.
-- **Klik na čáry dosahu** = trasa sem, **klik jinam** = nový výchozí bod (stará trasa zmizí). Cíl
+- **Hledání míst** v polích bodů: obchody, služby, turistické cíle, zastávky, ulice, obce a čtvrti z OSM
+  (~310 tis., `izochrony/pois.py`, index ~3,3 MB se stáhne při prvním psaní). Bez diakritiky, podle
+  začátků slov, i podle druhu a zkratek („OC Stromovka“, „lékárna Vinohrady“); řazení podle shody,
+  důležitosti a vzdálenosti od středu mapy. Vybrané místo je v poli názvem.
+- **Klik na čáry dosahu** = trasa sem (kurzor nad nimi ukazuje), **klik jinam** = nový výchozí bod
+  (stará trasa zmizí). Cíl i zastávky trasy jdou táhnout, trasa se přepočítává živě. Při tažení
+  výchozího bodu u MHD se počítá jen jeden odjezd (rychlejší odezva), plně po puštění. Cíl
   mimo dosah jde zadat do pole „Kam?“ (souřadnicemi, nebo klikem do pole a pak do mapy). Bod daleko od sítě se sám přesune na nejbližší místo sítě.
   × u výchozího bodu vyčistí mapu.
 - **Trasy**: auto, kolo a pěšky po ulicích, u MHD seznam až 5 spojů do hodiny (ostatní šedě
-  v mapě, klik vybere). Mezizastávky (navigace A → B přes body), u „do bodu“ řetězené pozpátku.
+  v mapě, klik vybere), u linek ikona tramvaje, metra, vlaku nebo autobusu. Mezizastávky (navigace A → B přes body), u „do bodu“ řetězené pozpátku.
 - **Směr „z bodu / do bodu“** platí pro celou mapu najednou a legenda ho uvádí.
 - **Porovnání**: záložky A, B, … (jiné místo nebo způsob), zobrazit místa dosažitelná aspoň jedním,
   nebo všemi zároveň.

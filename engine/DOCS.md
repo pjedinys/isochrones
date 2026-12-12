@@ -46,6 +46,7 @@ import * as engine from "./engine/engine.js";
 | `route(query, target, opts) → Promise<RouteResult>` | Trasa z bodu dotazu do `target = [lat, lon]`. S `query.arrive` jde trasa z `target` do bodu dotazu s příjezdem v `query.depS`. Viz [Trasa](#trasa). `opts`: `onProgress`, `skipIf`. |
 | `combine(results, op) → Promise<IsochroneResult>` | Spojení výsledků `compute`: `"any"` = místa dosažitelná aspoň jedním (nejrychlejší čas), `"all"` = všemi zároveň (nejpomalejší čas). |
 | `prefetch(what, date) → Promise` | Načte data dopředu. `"transit"` znamená zastávky, jízdní řád dne a index pěší sítě, `"walk"`, `"bike"` nebo `"car"` index sítě. |
+| `warmup(query, {skipIf}) → Promise` | Zahřátí: malý výpočet (nanejvýš 10 min) na pozadí, výsledek se zahodí. Kód se zkompiluje a pole se alokují dřív, než přijde skutečný dotaz (první 2–3 výpočty MHD pak o 50–90 ms rychlejší). Bod volte tam, kde se nejspíš bude počítat: načte i data okolí. |
 | `transferables(result)` | Pole výsledku pro `postMessage(…, transfer)`: předají se bez kopírování. |
 | `toMerc(lon, lat) → [x, y]` | WGS84 → EPSG:3857 (metry). |
 | `Superseded` | Třída chyby pro výpočet přeskočený přes `skipIf`. |
@@ -69,6 +70,7 @@ const engine = new IsochroneEngine({ worker, data, workers });   // vše volitel
 | `route(query, target, { channel = "route", low, near, onProgress })` | Trasa. `near` je kanál výpočtu, u jehož workeru se má trasa počítat (má načtené okolí). |
 | `combine(results, op)` | Spojení (výsledky se do workeru kopírují, stránce zůstanou). |
 | `prefetch(what, date)` | Načtení dopředu. |
+| `warmup(query)` | Zahřátí spuštěných workerů (nízká priorita: přeskočí ho jakýkoli dotaz, který přijde dřív). |
 | `terminate()` | Ukončí worker. Nevyřízené dotazy skončí chybou. |
 | `isSuperseded(error)` | Rozliší přeskočený dotaz od skutečné chyby. |
 
@@ -86,6 +88,7 @@ Pro vlastního klienta, třeba v jiném frameworku. Každá zpráva nese `id`.
 | `{ cmd: "route", id, q, target, channel, low }` | `{ id, progress }`*, `{ id, result }` |
 | `{ cmd: "combine", id, results, op }` | `{ id, result }` |
 | `{ cmd: "prefetch", id, what, date }` | `{ id, result: true }` |
+| `{ cmd: "warmup", id, q }` | `{ id, result: true }` (nebo `error: "superseded"`) |
 | chyba | `{ id, error }` (text; `"superseded"` = přeskočeno) |
 
 ## Dotaz
@@ -210,6 +213,12 @@ sítí. Na stejné síti se časy spojují přesně po uzlech. Mezi různými s�
 spojují přes blízké uzly (40 m, u auta 150 m) a chůzi k nim. Úsek, který je ve dvou výpočtech
 na stejné síti, má podruhé `eh = 1`.
 
+Postup: uzly všech výsledků se radixem seřadí podle (síť, x, y) a stejná místa tvoří skupiny
+(nejmenší čas každého výpočtu ve skupině = přesná shoda). Blízké uzly jiné sítě hledá hustá mřížka
+s buňkou ≥ R, v buňce seřazené podle času: hledání skončí u prvního uzlu, který ani s dolní mezí
+chůze do buňky nemůže zlepšit. Duplicitní úseky se poznají podle dvojice skupin konců (také radix).
+Proti hashovacím tabulkám (~50 MB náhodných přístupů) 1,5–2× rychlejší, výsledek stejný.
+
 ## Modely rychlosti
 
 | Mód | Data | Model |
@@ -247,7 +256,10 @@ po obou stranách zvlášť), nahradí oba chodníky osa ulice s časem rychlej�
    k prvnímu. Mezi jízdami je nejvýš jeden pěší přestup, a to od příjezdu vozidlem, proto má zastávka
    zvlášť štítek „vozidlem“. **Pěší odchod od zastávek pro všechny odjezdy najednou**: štítek uzlu je
    vektor časů po odjezdech. Uzel se znovu rozvine, jen když se některá složka zlepší (1,4–1,8× na uzel
-   místo K Dijkstrů). Načítá se ve vlnách. „Do bodu“ běží nad jízdním řádem s obráceným časem.
+   místo K Dijkstrů), a rozvíjí jen zlepšené složky (bitová maska). Relaxaci vektoru dělá
+   WebAssembly SIMD po 4 složkách (`egress.wat`, 273 B, vektory zarovnané na násobek 4); bez podpory
+   SIMD totéž v JS (`globalThis.IZOCHRONY_NO_WASM = true` vynutí JS). Načítá se ve vlnách. „Do bodu“
+   běží nad jízdním řádem s obráceným časem.
 6. **Trasy**: Dijkstra s předchůdci. Zkratky jádra na cestě se rozbalí dotažením detailu jejich
    dlaždic a novým výpočtem. U MHD se v jednom rRAPTORu spočítají všechny odjezdy hodiny a z nich
    se vyberou různá spojení. Každé se pak složí zpětně z předchůdců po kolech (`raptorTrace`).
@@ -285,14 +297,15 @@ při prvním dotazu v oblasti:
 
 | | výpočet | stažení při prvním dotazu |
 |---|---:|---:|
-| pěšky 30 min | ~5 ms (při tažení značky stejně) | 0,3–0,7 MB |
-| kolo 30 min | ~16 ms | 0,8–2,4 MB |
-| auto 60 min | ~63 ms | 1,5–2,5 MB |
-| auto 3 h (jádro sítě) | ~165 ms | až 8 MB |
-| MHD 60 min, 10 odjezdů | ~270–290 ms (RAPTOR ~35 ms, pěší odchod ~180 ms, výsledek ~45 ms) | do 4,2 MB (jízdní řád dne 1,2 MB, zastávky 1,3 MB, zbytek pěší síť) |
-| MHD + auto (P+R) 60 min | ~390 ms | +2–8 MB |
-| porovnání MHD × MHD s P+R (2 workery) | ~420 ms (jeden worker ~700 ms) | |
-| spojení dvou výpočtů (400 tis. uzlů) | ~250 ms (any) / ~165 ms (all) | |
+| pěšky 30 min | ~4 ms (při tažení značky stejně) | 0,3–0,7 MB |
+| kolo 30 min | ~13 ms | 0,8–2,4 MB |
+| auto 60 min | ~45 ms | 1,5–2,5 MB |
+| auto 3 h (jádro sítě) | ~115 ms | až 8 MB |
+| MHD 60 min, 10 odjezdů | ~155–165 ms (RAPTOR ~20 ms, pěší odchod ~95 ms, výsledek ~30 ms); 1 odjezd ~90 ms | do 4,2 MB (jízdní řád dne 1,2 MB, zastávky 1,3 MB, zbytek pěší síť) |
+| MHD + auto (P+R) 60 min | ~220 ms | +2–8 MB |
+| porovnání MHD × MHD s P+R (2 workery) | pomalejší z obou výpočtů + spojení (před zrychlením MHD ~420 ms, jeden worker ~700 ms) | |
+| spojení MHD × MHD (480 tis. uzlů) | ~80 ms (dřív ~175 ms) | |
+| spojení MHD × MHD s P+R (670 tis. uzlů, různé sítě) | ~300 ms any / ~170 ms all (dřív ~460 / ~330 ms) | |
 
 Co k tomu přispívá:
 
@@ -311,7 +324,20 @@ Co k tomu přispívá:
   porovnání A × B běží souběžně (−27 až −40 %, první načtení až −50 %). Cenou je paměť navíc.
 - **Menší soubory**: souřadnice jako rozdíly v Z-pořadí a čísla po bajtových rovinách (dlaždice
   −11 až −12 %, zastávky −16 %), zhuštěné jízdní řády (−45 %).
-- **Sestavení výsledku** do předem alokovaných polí (−6 až −8 %). Dlaždice mají jeden tvar objektu.
+- **Pěší odchod MHD jen se zlepšenými složkami**: uzel si pamatuje bitovou masku odjezdů zlepšených od
+  posledního rozvinutí a rozvíjí jen ty; pole drží V8 v lokálních proměnných (ne v uzávěru) a
+  zvětšují se mimo vnitřní smyčku. Percentil vybírá řazení vkládáním jen kk + 1 nejmenších.
+  Spolu: pěší odchod −40 %.
+- **RAPTOR se seznamy označených zastávek** (kolo neprochází všech ~40 tis. zastávek) a hledání
+  spoje jen před tím, kterým se už jede: RAPTOR −45 %.
+- **Dlaždice uzlu tabulkou** po 1024 uzlech místo binárního hledání a **dlaždice v okolí přes
+  mřížku 20 km** (u MHD pro každou dosaženou zastávku): −10 až −25 % u všech způsobů.
+- **Sestavení výsledku** do předem alokovaných polí (−6 až −8 %), uzly řazené radixem, po bězích
+  uzlů téže dlaždice s poli v lokálních proměnných a vzdálené konce bez `Map` (dalších −5 až −10 %).
+  Dlaždice mají jeden tvar objektu.
+- **WebAssembly SIMD** v pěším odchodu MHD: −10 % celého výpočtu MHD (volání na každou hranu
+  něco stojí; celý Dijkstra ve WebAssembly by potřeboval kopie dlaždic v jeho paměti).
+- **Zahřátí** (`warmup`): první 2–3 výpočty po načtení stránky jsou jinak o 50–90 ms pomalejší.
 - **Fronta s kanály**: při tažení značky se počítá jen nejnovější poloha.
 - Změřeno a zamítnuto: jemnější dlaždice, varint, předpočítané tabulky zastávka → ulice (stovky MB),
   rozdělení odjezdů jednoho výpočtu mezi víc workerů (bez zrychlení), přeskakování hran podle největší
@@ -324,7 +350,7 @@ data v `site/` a spouští `engine.js` v Node přes `tests/engine_node.mjs`.
 
 | Test | Co ověřuje |
 |---|---|
-| `test_js_engine.py` | engine = Python reference (rozdíl ≤ 0,05 min v kontrolních bodech, ≤ 0,1 % dosažených uzlů) |
+| `test_js_engine.py` | engine = Python reference (rozdíl ≤ 0,05 min v kontrolních bodech, ≤ 0,1 % dosažených uzlů); pěší odchod MHD s WebAssembly = v JS bit po bitu |
 | `test_rraptor.py` | range RAPTOR = samostatný RAPTOR pro každý odjezd (náhodné jízdní řády) |
 | `test_lod.py` | jádro sítě: časy v uzlech jádra = plný detail (auto, kolo) |
 | `test_reverse.py` | „do bodu“ proti dopřednému výpočtu (silnice přesně po uzlech, MHD vč. P+R, B+R, kola ve vlaku) |
