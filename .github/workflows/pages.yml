@@ -36,7 +36,7 @@ jobs:
           fetch-depth: 0   # rozsah změn pushe (git diff před..po)
 
       # Rychlá cesta: push, který mění jen aplikaci, engine, testy nebo dokumentaci (web/, engine/, tests/,
-      # *.md), nestaví data znovu. Vezme hotový web z posledního plného sestavení (cache), přepíše v něm
+      # docs/, *.md), nestaví data znovu. Vezme hotový web z posledního plného sestavení (cache), přepíše v něm
       # aplikaci a engine, ověří engine proti Python referenci a nasadí (~1-2 min místo ~15). Denní běh,
       # ruční spuštění a změny kódu, který staví data, jdou celou cestou a hotový web pak uloží do cache.
       - name: Jen aplikace? (rozsah změn)
@@ -47,7 +47,7 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ] && [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ] \
              && files=$(git diff --name-only "$before" "${{ github.sha }}"); then
             echo "$files"
-            if [ -n "$files" ] && ! echo "$files" | grep -qvE '^(web/|engine/|tests/|[^/]+\.md$)'; then app=true; fi
+            if [ -n "$files" ] && ! echo "$files" | grep -qvE '^(web/|engine/|tests/|docs/|[^/]+\.md$)'; then app=true; fi
           fi
           echo "app_only=$app" >> "$GITHUB_OUTPUT"
           echo "jen aplikace: $app"

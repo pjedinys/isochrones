@@ -1,5 +1,7 @@
 # Izochrony ČR
 
+[![MHD z náměstí Míru v 8:00 a trasa na Dejvickou](docs/nahled.jpg)](https://pjedinys.github.io/isochrones/)
+
 Kam se z bodu dostanete za daný čas (a odkud do bodu), pěšky, na kole, autem a MHD po celé ČR,
 nad otevřenými daty. Statická stránka na GitHub Pages: všechno se počítá v prohlížeči, server
 není potřeba. **Živě:** https://pjedinys.github.io/isochrones/
@@ -86,7 +88,7 @@ při pushi do `main` a ručně. Grafy z OSM staví jednou týdně (nebo po změn
 v cache. Pak stáhne jízdní řády, vyexportuje `site/`, ověří shodu enginu s Python referencí
 a nasadí (~15 min, z toho GitHub Pages ~15 s). Hotový web uloží do cache.
 
-Push, který mění jen aplikaci, engine, testy nebo dokumentaci (`web/`, `engine/`, `tests/`, `*.md`),
+Push, který mění jen aplikaci, engine, testy nebo dokumentaci (`web/`, `engine/`, `tests/`, `docs/`, `*.md`),
 jde rychlou cestou: hotový web z posledního plného sestavení, přepíše se v něm aplikace a engine
 (`export --app-only`), ověří se engine proti Python referenci a nasadí se (~1-2 min). Verze dat
 (`meta.built`) zůstane, prohlížeče tak data nestahují znovu. V repozitáři: *Settings -> Pages ->
@@ -111,12 +113,10 @@ převodu JrUtil, vlakové stanice z OSM.
 | Zličín | - | 44 | 26 | 36 |
 | Černý Most | - | 47 | 27 | 34 |
 
-## Omezení a další kroky
+## Omezení
 
 Omezení enginu (auto bez dopravy, polohy zastávek, ...) jsou v [engine/DOCS.md](engine/DOCS.md#omezení).
-V aplikaci zatím chybí počet obyvatel v dosahu (GEOSTAT 2021, 1 km) a export ploch (GeoJSON umí jen
-Python část, `izochrony/polygons.py`). Popisky podkladu se načítají přímo z ČÚZK a při jeho výpadku
-chybí.
+Popisky podkladu se načítají přímo z ČÚZK a při jeho výpadku chybí.
 
 Data: © přispěvatelé OpenStreetMap (ODbL), jízdní řády © ROPID / PID a KORDIS JMK (otevřená data)
 a Ministerstvo dopravy - CIS JŘ (ftp.cisjr.cz), výškopis © ČÚZK (DMR 5G), ortofoto a popisky
