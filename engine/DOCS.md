@@ -42,7 +42,7 @@ import * as engine from "./engine/engine.js";
 |---|---|
 | `configure({ data, fetch })` | Zdroj dat, zavolat před prvním výpočtem. `data` je adresa složky s `meta.json` (výchozí `"data/"` vůči dokumentu nebo workeru). `fetch` je vlastní funkce `(url, init) => Response`, např. pro čtení z disku v Node, jiné úložiště nebo hlavičky. |
 | `loadMeta() → Promise<Meta>` | Obsah `meta.json`: módy (`modes`), parametry (`params`), dny s jízdními řády (`transit.dates`, `from`, `to`), verze (`built`). |
-| `compute(query, opts) → Promise<IsochroneResult>` | Izochrona, viz [Dotaz](#dotaz) a [Výsledek](#výsledek-izochrony). `opts`: `onProgress(text)` hlásí průběh, `onPartial(result)` předá okolí bodu dřív, než se dotáhnou data pro celý dosah, `skipIf()` se zavolá, až výpočet přijde ve frontě na řadu. Když vrátí `true`, výpočet se neprovede a Promise skončí chybou `Superseded`. |
+| `compute(query, opts) → Promise<IsochroneResult>` | Izochrona, viz [Dotaz](#dotaz) a [Výsledek](#výsledek-izochrony). `opts`: `onProgress(text)` hlásí průběh, `onPartial(result)` předává průběžné výsledky, dokud se stahují data (viz [Výkon](#výkon)), `skipIf()` se zavolá, až výpočet přijde ve frontě na řadu. Když vrátí `true`, výpočet se neprovede a Promise skončí chybou `Superseded`. |
 | `route(query, target, opts) → Promise<RouteResult>` | Trasa z bodu dotazu do `target = [lat, lon]`. S `query.arrive` jde trasa z `target` do bodu dotazu s příjezdem v `query.depS`. Viz [Trasa](#trasa). `opts`: `onProgress`, `skipIf`. |
 | `combine(results, op) → Promise<IsochroneResult>` | Spojení výsledků `compute`: `"any"` = místa dosažitelná aspoň jedním (nejrychlejší čas), `"all"` = všemi zároveň (nejpomalejší čas). |
 | `prefetch(what, date) → Promise` | Načte data dopředu. `"transit"` znamená zastávky, jízdní řád dne a index pěší sítě, `"walk"`, `"bike"` nebo `"car"` index sítě. |
@@ -159,7 +159,7 @@ for (let e = 0; e < ea.length; e++) {
 | `snapped` | `[lat, lon]`: bod byl dál než 600 m od sítě (les, voda, auto mimo silnice, mimo ČR) a výpočet běžel z nejbližšího uzlu. Aplikace by tam měla posunout značku. Do 600 m se bod nepřesouvá, k času se přičte chůze k nejbližším uzlům. |
 | `lod` | `{ z, coarse }`: mimo okolí bodu jen hlavní silnice. Celá síť ve výřezu se načte od zoomu `z` (dotazem s `view`). |
 | `clipped` | Dosah naráží na okraj dat (státní hranice). |
-| `partial` | Průběžný výsledek z `onPartial`. |
+| `partial` | Průběžný výsledek z `onPartial` (časy u okraje načtené oblasti mohou být vyšší než konečné). |
 | `probes` | Časy do kontrolních bodů (min). |
 | `ms_total`, `ms_load`, `ms_compute`, `ms_routing`, `ms_build` | Čas celkem, čekání na data, výpočet, z toho hledání a sestavení výsledku. |
 | `kb_loaded`, `tiles_loaded` | Stažená data za tento výpočet. |
@@ -313,6 +313,12 @@ Co k tomu přispívá:
   kam se z hranice načtené oblasti ještě dá stihnout dojet. Dolní mez je čas na hranici plus
   vzdálenost / vmax. Přesné: opakuje se, dokud mez nic nepřidá. Okolí jde mezitím ven jako
   `onPartial`. Stejně se načítá i pěší odchod od zastávek MHD.
+- **Průběžné výsledky při stahování** (`onPartial`): chybí-li aspoň 6 dlaždic a nenačtou se do 30 ms,
+  silnice nejdřív dočkají nejbližší dlaždice (třetina poloměru první vlny), spočítají okolí a pošlou ho,
+  zatímco se zbytek stahuje dál; MHD spočítá pěší odchod nad dlaždicemi, které už jsou. Pak výsledek
+  po každé další vlně. Konečný výsledek je stejný a nezpomalí se (zbytek se stahuje souběžně). Se
+  simulovanou sítí 300 ms na soubor: MHD první obraz za 1,6 s místo 2,9 s, auto 1,1 s místo 1,7 s.
+  Průběžné výsledky během samotného výpočtu (bez stahování, 15–160 ms) se nevyplatí.
 - **Jádro sítě** u auta a kola: velké dosahy bez stahování detailu.
 - **Range RAPTOR + vektorový odchod**: 10 odjezdů stojí ~1,3× co jeden.
 - **Fronta po kbelících 0,1 s** (Dial) místo binární haldy. Pěší odchod MHD počítá v celých

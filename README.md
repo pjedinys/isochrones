@@ -45,6 +45,11 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   „+ Přidat zastávku“, přepínač „Odjezd / Příjezd“ a u MHD tlačítko „Teď“ (výchozí) a čas z nativního
   výběru (karusel hodin a minut) s dnem. U MHD výběr „pěšky / autem P+R /
   kolo nechat / kolo do vlaku“. Okno odjezdů (10 min) a medián jsou pevné.
+- **Místa v mapě** od zoomu 15: ikony podle skupiny (jídlo, obchody, zdraví, školy, kultura, ubytování,
+  sport a parky, doprava, úřady), hustota podle zoomu a důležitosti, bez překrývání, od zoomu 17 s názvy.
+  Najetí ukáže název (a čas, je-li v dosahu), klik vede trasu na místo.
+- **Špendlíky** ploché: výchozí bod modrý (u porovnání s písmenem), cíl trasy červený, zastávky oranžové
+  tečky; stejné značky jsou u polí v panelu.
 - **Hledání míst** v polích bodů: obchody, služby, turistické cíle, zastávky, ulice, obce a čtvrti z OSM
   (~310 tis., `izochrony/pois.py`, index ~3,3 MB se stáhne při prvním psaní). Bez diakritiky, podle
   začátků slov, i podle druhu a zkratek („OC Stromovka“, „lékárna Vinohrady“); řazení podle shody,
@@ -62,6 +67,7 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
 - **Sdílení**: adresa nese celý stav (výpočty, body, časy, trasu, výřez). Ikona sdílení ji zkopíruje,
   ⓘ ukáže zdroje dat.
 - **Rychlost**: engine ve dvou Web Workerech (porovnání A × B běží souběžně), data jen v okolí dosahu,
+  průběžný výsledek okolí, dokud se stahuje zbytek dat,
   trvalá mezipaměť dat (`sw.js`), živý přepočet při tažení značky. Čísla jsou v
   [engine/DOCS.md](engine/DOCS.md#výkon).
 - **Ikona** v záložce: `web/icon.svg` (pásma kolem bodu).

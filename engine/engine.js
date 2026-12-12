@@ -1205,7 +1205,7 @@ async function transitTimes(W, srcN, srcT, mx, my, lat, depS, budget, windowS, p
       if (best <= budget && E.node[s] >= 0) for (const ti of tilesNear(E.M, S.sx[s], S.sy[s], ((budget - best) * v + pad) * sc)) need.add(ti);
     }
     say(`Načítám ${{ walk: "pěší síť", bike: "síť pro kolo", car: "silnice" }[E.M.mode]} v okolí ${need.size} dlaždic…`);
-    await ensureTiles(E.M, [...need]);
+    const needL = [...need], loading = ensureTiles(E.M, needL);
     // zdroje odchodu: výchozí bod (stejně pro všechny odjezdy) a zastávky (čas po odjezdech)
     const sources = [];
     for (let i = 0; i < E.origin[0].length; i++) sources.push([E.origin[0][i], new Float32Array(K).fill(E.origin[1][i])]);
@@ -1220,6 +1220,14 @@ async function transitTimes(W, srcN, srcT, mx, my, lat, depS, budget, windowS, p
       }
       if (any) sources.push([E.node[s], vec]);
     }
+    if (opt.onPartial && E === egresses[0] && needL.filter(i => !E.M.tiles[i]).length >= STREAM_MIN_TILES &&
+        !(await settled(loading, 30))) {
+      // stahuje se: odchod nad dlaždicemi, které už jsou (okolí bodu), ukázat hned; pak celý dosah
+      const vis = await egressVector(E.M, sources, K, budget, kk, rev);
+      opt.onPartial(E.M, vis);
+      resetDist(E.M, vis);
+    }
+    await loading;
     nSources += sources.length;
     let visited;
     for (;;) {
@@ -1231,6 +1239,7 @@ async function transitTimes(W, srcN, srcT, mx, my, lat, depS, budget, windowS, p
       for (let i = 0; i < visited.length; i++) G.dist[visited[i]] = keep[i];
       waves++;
       if (!more.length) break;
+      if (opt.onPartial && E === egresses[0]) opt.onPartial(G, visited);   // hotové ukázat, zbytek dotáhnout
       resetDist(G, visited);
       say("Načítám další dosažitelné okolí…");
       await ensureTiles(G, more);
@@ -1852,11 +1861,32 @@ const MAX_DETAIL_TILES = 48;   // detail najednou pro výřez mapy
 // dokud z hranice načtené oblasti ještě jde něco stihnout (frontierTiles – výsledek je přesný).
 // Síť s jádrem (useCore): detail jen u výchozího bodu a pro dosažené dlaždice ve výřezu mapy
 // (view = {x0, y0, x1, y1, z} v EPSG:3857, od zoomu coreCfg.detail_zoom; "all" = všude), jinde jádro.
-async function reach(M, mx, my, lat, budget, say, onFirstWave, view = null, useCore = true, rev = false) {
+// Průběžné výsledky při stahování: když chybí aspoň tolik dlaždic, spočítá se nejdřív okolí z toho, co je
+// (nebo se stáhne hned), a zbytek se mezitím stahuje dál. S daty v paměti se nic navíc nepočítá.
+const STREAM_MIN_TILES = 6;
+// dokončí se p do ms milisekund? (data z mezipaměti: průběžný výsledek by jen zdržel)
+const settled = (p, ms) => Promise.race([p.then(() => true, () => true), new Promise(r => setTimeout(() => r(false), ms))]);
+async function reach(M, mx, my, lat, budget, say, onPartial, view = null, useCore = true, rev = false) {
   const sc = scaleAt(lat), pad = META.params.snap_max_m + 200, core = useCore && !!M.core;
   const v1 = Math.min(M.vmax, FIRST_WAVE_V[M.mode] || M.vmax), r1 = (budget * v1 + pad) * sc;
-  let nTiles = core ? await ensureTiles(M, tilesNear(M, mx, my, pad * sc)) + await ensureCore(M, tilesNear(M, mx, my, r1))
-                    : await ensureTiles(M, tilesNear(M, mx, my, r1));
+  const det0 = tilesNear(M, mx, my, core ? pad * sc : r1), core0 = core ? tilesNear(M, mx, my, r1) : [];
+  const missing = det0.filter(i => !M.tiles[i]).length + core0.filter(i => !M.tiles[i] && !M.core[i]).length;
+  let nTiles = 0, early = null;
+  if (onPartial && missing >= STREAM_MIN_TILES) {
+    // vše se začne stahovat hned; nejbližší dlaždice (třetina poloměru) se dočkají zvlášť -> výsledek okolí
+    early = core ? Promise.all([ensureTiles(M, det0), ensureCore(M, core0)]) : Promise.all([ensureTiles(M, det0)]);
+    const accN = { ms: 0, bytes: 0 }, rn = Math.max(pad * sc, r1 / 3);
+    await (core ? Promise.all([ensureTiles(M, tilesNear(M, mx, my, pad * sc), accN), ensureCore(M, tilesNear(M, mx, my, rn), accN)])
+                : ensureTiles(M, tilesNear(M, mx, my, rn), accN));
+    ACC.bytes += accN.bytes;
+    if (!(await settled(early, 30))) {
+      const [sN, sT] = originSources(M, mx, my, lat), vis = dijkstra(M, sN, sT, budget, core, rev);
+      onPartial(vis);
+      resetDist(M, vis);
+    }
+  }
+  nTiles += early ? (await early).reduce((a, b) => a + b, 0)
+                  : core ? await ensureTiles(M, det0) + await ensureCore(M, core0) : await ensureTiles(M, det0);
   const [srcN, srcT] = originSources(M, mx, my, lat);
   let visited, tRoute = 0, waves = 1;
   for (;;) {
@@ -1865,7 +1895,7 @@ async function reach(M, mx, my, lat, budget, say, onFirstWave, view = null, useC
     const more = frontierTiles(M, visited, budget, sc, core, rev);
     tRoute += performance.now() - tr;
     if (!more.length) break;
-    if (onFirstWave && waves === 1) onFirstWave(visited);   // okolí ukázat hned, zbytek dotáhnout
+    if (onPartial) onPartial(visited);   // co je hotové, ukázat hned; zbytek dotáhnout
     resetDist(M, visited);
     say("Načítám další dosažitelné okolí…");
     nTiles += core ? await ensureCore(M, more) : await ensureTiles(M, more);
@@ -1977,8 +2007,12 @@ async function computeImpl(q, say, onPartial) {
       } catch (e) { meta.access_error = String(e && e.message || e); }
     }
     const tr = performance.now();
+    const onPart = onPartial && ((G2, vis) => {   // průběžný výsledek (okolí bodu, dokud se stahuje zbytek)
+      const pr = buildResult(G2, vis, budget, mx, my, q.lat);
+      onPartial({ origin: [mx, my], budget, meta: { ...meta, partial: true, segments: pr.segments }, a: pr.a });
+    });
     const r = await transitTimes(M, srcN, srcT, mx, my, q.lat, q.depS, budget, q.windowS, q.percentile,
-                                 q.rounds || 5, q.date, say, extra, { rev, noWalkAccess: noWalk, egresses, allow });
+                                 q.rounds || 5, q.date, say, extra, { rev, noWalkAccess: noWalk, egresses, allow, onPartial: onPart });
     Object.assign(meta, r.meta);
     G = egresses[0].M; visited = r.visitedList[0];
     if (egresses[1]) direct = { A: egresses[1].M, visited: r.visitedList[1] };
