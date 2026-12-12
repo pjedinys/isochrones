@@ -57,8 +57,9 @@ auta/kola (`tests/test_reverse.py`). Směr platí pro celou mapu najednou – v�
 i jejich spojení počítají stejným směrem, legenda v mapě ho uvádí („Čas do bodu, příjezd v 8:00“).
 
 **Trasy a navigace** (panel podle Google Map: ikony způsobů s časy, pole Odkud/Kam s prohozením,
-„+ Přidat zastávku“, „Odjezd teď / Odjezd v… / Příjezd do…“): klik do dosažené oblasti nabídne
-„Trasa sem“, cíl jde zadat i souřadnicemi nebo klikem do pole a pak do mapy. Auto/kolo/pěšky nejkratší
+„+ Přidat zastávku“, „Odjezd teď / Odjezd v… / Příjezd do…“): klik do mapy je rovnou cíl trasy
+(první klik dá výchozí bod; ten se pak přesouvá tažením značky, nebo klikem do jeho pole a do mapy),
+cíl jde zadat i souřadnicemi; × u výchozího bodu vyčistí mapu. Auto/kolo/pěšky nejkratší
 cesta po ulicích (zkratky jádra se rozbalí dotažením detailu), MHD seznam různých spojů do hodiny
 (odjezd–příjezd, délka, linky; i s kolem/autem k zastávce a kolem ve vlaku), klik vybere jiný; v mapě
 jsou ostatní spoje šedě s délkou v popisku. „Do bodu“ ukáže spoje s příjezdem nejpozději v zadaný čas
@@ -72,14 +73,20 @@ hledání s nízkou prioritou – každý nový výpočet je předběhne; pěšk
 **Plynulé barvy bez časového limitu**: počítá se do štědré meze (auto 5 h, kolo 3 h, pěšky a MHD 2 h),
 stupnice barev se přizpůsobí nejdelšímu času ve výřezu mapy.
 
+**Bod mimo síť**: do 600 m od sítě se k bodu přičte chůze k nejbližším uzlům; dál (les, voda, auto mimo
+silnice, klik mimo ČR) se výchozí bod sám přesune na nejbližší místo sítě a značka tam poskočí. Nejbližší
+uzel se hledá v libovolné vzdálenosti: dlaždice podle vzdálenosti obálky, načtou se jen ty, kde může ležet
+bližší uzel (obvykle 1–2). Konce tras a docházka autem/kolem k MHD daleko od sítě: chůze k nejbližšímu uzlu.
+
 **Sdílení**: adresa stránky nese celý stav (výpočty, způsoby, body, časy, barvy, jízdní řád, výřez
-mapy) a průběžně se aktualizuje; „Sdílet odkaz“ ji zkopíruje.
+mapy) a průběžně se aktualizuje; kulatá ikona sdílení vlevo dole ji zkopíruje. Vedle ní ⓘ se zdroji
+dat a platností jízdních řádů; vlevo doba výpočtu a kreslení (podrobnosti po najetí myší).
 
 **MHD s kolem nebo autem**: u MHD volba „pěšky / autem P+R / kolo nechat / kolo do vlaku“. Kolo nechat: kolem k libovolné zastávce (+1 min zamknout), dál MHD a pěšky. Autem ke stanicím
 metra a vlaku (+3 min zaparkovat). Kolo do vlaku: kolem k nádraží, jen vlaky (kolo s sebou, i přestupy)
 a od vlaku dál kolem – odchod se počítá po síti pro kolo. Mapa ukazuje i dosah kolem/autem rovnou.
 
-**Víc výpočtů najednou** („+ porovnat s jiným místem nebo způsobem“): každý výpočet (A, B, …)
+**Víc výpočtů najednou** („+ Porovnat“, pak záložky A, B, … nahoře): každý výpočet
 má vlastní způsob dopravy a výchozí bod, časy a jízdní řád jsou společné. Ukázat místa
 dosažitelná **aspoň jedním** (nebo – nejrychlejší čas, např. „30 min autem nebo vlakem“, víc
 poboček) nebo **všemi zároveň** (nejpomalejší čas, např. „do 30 min z obou prací“). Na stejné
