@@ -63,7 +63,7 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   a spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví (pěšky s krokem ~5 ms se počítá každý
   pohyb, MHD s ~100 ms čeká). Další krok běží hned během kreslení předchozího. U MHD se při tažení počítá
   jen jeden odjezd, plně po puštění. Cíl
-  mimo dosah jde zadat do pole „Kam?“ (souřadnicemi, nebo klikem do pole a pak do mapy). Bod daleko od sítě se sám přesune na nejbližší místo sítě.
+  mimo dosah jde zadat do pole „Kam?“ (souřadnicemi, nebo klikem do pole a pak do mapy). Bod mimo cesty (les, voda) zůstává, kde je: k času se přičte chůze rovně k nejbližší síti a mapa k ní ukáže čárkovanou čáru obarvenou podle času jako síť (u trasy bíle, i u cíle).
   × u výchozího bodu vyčistí mapu.
 - **Trasy**: auto, kolo a pěšky po ulicích, u MHD seznam až 5 spojů do hodiny (ostatní šedě
   v mapě, klik vybere), u linek ikona tramvaje, metra, vlaku nebo autobusu. Mezizastávky (navigace A → B přes body), u „do bodu“ řetězené pozpátku.

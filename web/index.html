@@ -299,6 +299,8 @@ const CONT_LUT = (() => {
 let colorMode = "bands";
 const $ = (id) => document.getElementById(id);
 let meta = null, data = null, cuts = [];
+// čáry od bodů k síti (chůze mimo cesty, přičítá se k času): [x1, y1, x2, y2, čas u sítě] vůči data.origin
+let conns = [];
 
 // ------------------------------------------------------------------ mapa
 const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.8, 15.47], 8);
@@ -378,7 +380,9 @@ function contScale(size, X, T) {
 // na ortofotu (pestrý podklad) o něco silnější čáry než dřív na šedé mapě
 const lineWidth = (z) => z <= 9 ? 1.1 : z <= 11 ? 1.4 : z <= 13 ? 2 : z <= 15 ? 2.8 : 3.6;
 
-// ---- WebGL2: úsek = instance se 7 floaty (x1, y1, x2, y2, ta, tb, ±(w+1)); záporné = není hlavní silnice
+// ---- WebGL2: úsek = instance se 7 floaty (x1, y1, x2, y2, ta, tb, ±(w+1)); záporné = není hlavní silnice,
+// DASH + 1 = čára od bodu k síti (čárkovaně, barva podle času po délce, za mezí času bíle naznačená)
+const DASH = 1e6;
 const GL_VS = `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 a_seg;
@@ -389,13 +393,15 @@ uniform bool u_major, u_cont;
 uniform int u_nb;
 uniform float u_cuts[32];
 uniform vec3 u_pal[7], u_lut[48];
-out vec2 v_p; out float v_len; out vec3 v_col;
+out vec2 v_p; out float v_len; out vec3 v_col; out vec3 v_dash;
 void main() {
   float ta = a_t.x, tb = a_t.y, w = abs(a_t.z) - 1.0;
-  if (ta > u_T || (u_major && a_t.z < 0.0)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  bool dash = a_t.z >= ${DASH.toFixed(1)};
+  v_dash = vec3(dash ? 1.0 : 0.0, ta, tb);
+  if (!dash && (ta > u_T || (u_major && a_t.z < 0.0))) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec2 p1 = (a_seg.xy - u_c) * u_s, p2 = (a_seg.zw - u_c) * u_s;
   float tc = tb;
-  if (tb > u_T) {                       // úsek dosažený jen zčásti (jako reachFrac)
+  if (!dash && tb > u_T) {              // úsek dosažený jen zčásti (jako reachFrac)
     float f = tb >= 65535.0 ? (w > 0.0 ? min(1.0, (u_T - ta) / w) : 1.0) : (tb > ta ? (u_T - ta) / (tb - ta) : 1.0);
     p2 = p1 + (p2 - p1) * f; tc = u_T;
   }
@@ -412,14 +418,28 @@ void main() {
 }`;
 const GL_FS = `#version 300 es
 precision highp float;
-in vec2 v_p; in float v_len; in vec3 v_col;
-uniform float u_hw;
+precision highp int;
+in vec2 v_p; in float v_len; in vec3 v_col; in vec3 v_dash;
+uniform float u_hw, u_T, u_Tc, u_dash;
+uniform bool u_cont;
+uniform int u_nb;
+uniform float u_cuts[32];
+uniform vec3 u_pal[7], u_lut[48];
 out vec4 o;
 void main() {
   float dx = max(max(-v_p.x, v_p.x - v_len), 0.0);
   float a = clamp(u_hw + 0.5 - length(vec2(dx, v_p.y)), 0.0, 1.0);
   if (a <= 0.0) discard;
-  o = vec4(v_col * a, a);
+  if (v_dash.x < 0.5) { o = vec4(v_col * a, a); return; }
+  float s = mod(max(v_p.x, 0.0), 2.0 * u_dash);   // čára k síti: čárky od bodu (vyhlazené konce), čas po délce
+  a *= clamp(min(s, u_dash - s) + 0.5, 0.0, 1.0);
+  if (a <= 0.0) discard;
+  float t = mix(v_dash.y, v_dash.z, clamp(v_p.x / max(v_len, 1e-4), 0.0, 1.0));
+  vec3 c;
+  if (t > u_T) { c = vec3(1.0); a *= 0.55; }
+  else if (u_cont) c = u_lut[min(47, int(floor(t / u_Tc * 48.0)))];
+  else { int b = 0; while (b < u_nb - 1 && t > u_cuts[b]) b++; c = u_pal[b % 7]; }
+  o = vec4(c * a, a);
 }`;
 const hexRGB = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 function glCreate() {   // WebGL2, nebo null (pak canvas 2D)
@@ -447,7 +467,7 @@ function glSetup(G) {
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 16); gl.vertexAttribDivisor(1, 1);
   gl.useProgram(prog);
   const u = {};
-  for (const k of ["u_c", "u_wh", "u_s", "u_T", "u_Tc", "u_hw", "u_major", "u_cont", "u_nb", "u_cuts", "u_pal", "u_lut"])
+  for (const k of ["u_c", "u_wh", "u_s", "u_T", "u_Tc", "u_hw", "u_dash", "u_major", "u_cont", "u_nb", "u_cuts", "u_pal", "u_lut"])
     u[k] = gl.getUniformLocation(prog, k);
   gl.uniform3fv(u.u_pal, PALETTE.flatMap(hexRGB));
   gl.uniform3fv(u.u_lut, CONT_LUT.flatMap(s => s.match(/\d+/g).map(v => v / 255)));
@@ -462,23 +482,24 @@ function glUpload(G, d) {
   let n = 0;
   for (let e = 0; e < E; e++) if (!(eh && eh[e])) { start[65536 - nt[eb[e]]]++; n++; }
   for (let k = 1; k <= 65536; k++) start[k] += start[k - 1];
-  const buf = new Float32Array(n * 7);
+  const buf = new Float32Array((n + conns.length) * 7);
   for (let e = 0; e < E; e++) {
     if (eh && eh[e]) continue;
     const i = ea[e], j = eb[e], o = start[65535 - nt[j]]++ * 7;
     buf[o] = nx[i]; buf[o + 1] = ny[i]; buf[o + 2] = nx[j]; buf[o + 3] = ny[j];
     buf[o + 4] = nt[i]; buf[o + 5] = nt[j]; buf[o + 6] = ec && !ec[e] ? -(ew[e] + 1) : ew[e] + 1;
   }
+  for (const [x1, y1, x2, y2, t] of conns) { buf.set([x1, y1, x2, y2, 0, t, DASH + 1], n * 7); n++; }   // čáry k síti navrch
   gl.bindBuffer(gl.ARRAY_BUFFER, G.buf);
   gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
-  G.data = d; G.n = n;
+  G.data = d; G.conns = conns; G.n = n;
 }
 function glDraw(G, d, size, X) {
   const gl = G.gl, W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
   gl.viewport(0, 0, W, H);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   if (!d || G.lost) return;
-  if (G.data !== d) glUpload(G, d);
+  if (G.data !== d || G.conns !== conns) glUpload(G, d);
   const T = cuts[cuts.length - 1] * 60, cont = colorMode === "cont", u = G.u, s = W / size.x, { a, bx, by, z } = X;
   gl.useProgram(G.prog); gl.bindVertexArray(G.vao);
   gl.uniform2f(u.u_c, (size.x / 2 - bx) / a, (by - size.y / 2) / a);
@@ -487,6 +508,7 @@ function glDraw(G, d, size, X) {
   gl.uniform1f(u.u_T, T);
   gl.uniform1f(u.u_Tc, cont ? contScale(size, X, T) : T);
   gl.uniform1f(u.u_hw, lineWidth(z) * s / 2);
+  gl.uniform1f(u.u_dash, (lineWidth(z) * 1.5 + 3) * s);   // délka čárky (i mezery) čáry k síti
   gl.uniform1i(u.u_major, d.meta.lod && z < d.meta.lod.z && d.a.ec ? 1 : 0);   // malé měřítko: jen hlavní silnice
   gl.uniform1i(u.u_cont, cont ? 1 : 0);
   const nc = Math.min(cuts.length, 32), cs = new Float32Array(32);
@@ -523,6 +545,21 @@ function draw2d(ctx, size, X) {
   }
   ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = lineWidth(X.z);
   for (let b = nb - 1; b >= 0; b--) { ctx.strokeStyle = cont ? CONT_LUT[b] : PALETTE[b % PALETTE.length]; ctx.stroke(paths[b]); }
+  // čáry k síti: čárkovaně, barva podle času po délce (po kouscích), za mezí času bíle naznačená
+  const dash = lineWidth(X.z) * 1.5 + 3, K = 32;
+  ctx.lineCap = "butt"; ctx.setLineDash([dash, dash]);
+  for (const [x1, y1, x2, y2, tE] of conns) {
+    const ax = a * x1 + bx, ay = by - a * y1, cx = a * x2 + bx, cy = by - a * y2, len = Math.hypot(cx - ax, cy - ay);
+    for (let k = 0; k < K; k++) {
+      const t = tE * (k + 0.5) / K;
+      ctx.strokeStyle = t > T ? "rgba(255,255,255,0.55)"
+        : cont ? CONT_LUT[Math.min(CONT_N - 1, Math.floor(t / Tc * CONT_N))] : PALETTE[bandOf(t) % PALETTE.length];
+      ctx.lineDashOffset = len * k / K;
+      ctx.beginPath(); ctx.moveTo(ax + (cx - ax) * k / K, ay + (cy - ay) * k / K);
+      ctx.lineTo(ax + (cx - ax) * (k + 1) / K, ay + (cy - ay) * (k + 1) / K); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
 }
 
 // Vlastní vrstva čar dosahu. Kreslí WebGL2: každý úsek je instance (konce v Mercatoru, časy konců),
@@ -715,12 +752,6 @@ async function run(live = false) {
       } finally { layerBusy(ly, -1); }
       ly.result = r; ly.key = key; ly.preview = preview;
       layerStale(ly, dragging && key !== keyOf(ly));   // výsledek pro aktuální polohu -> mapa odpovídá
-      if (r.meta.snapped && !dragging) {   // bod daleko od sítě: worker počítal z nejbližšího místa sítě
-        const nm = placeNames.get(llKey(ly.origin));
-        ly.origin = r.meta.snapped; ly.key = keyOf(ly);
-        if (nm) placeNames.set(llKey(ly.origin), nm);
-        syncMarkers(); if (ly === cur()) showCoords();
-      }
     }));
   } catch (e) {
     if (!isSuperseded(e) && seq === runSeq) setStatus(e.message, true);
@@ -777,17 +808,31 @@ async function show() {
   saveHash();
   if (routePts.length && routeKey !== keyOf(cur()) && !dragging) computeRoute();   // jiný bod / způsob / čas -> trasa znovu
   const rs = layers.filter(ly => ly.origin && ly.result).map(ly => ly.result);
-  if (!rs.length) { data = null; net._reset(); $("legend").innerHTML = ""; infoText = $("info").textContent = ""; $("info").title = ""; return; }
+  if (!rs.length) { data = null; conns = []; net._reset(); $("legend").innerHTML = ""; infoText = $("info").textContent = ""; $("info").title = ""; return; }
   const t0 = performance.now(), seq = combineSeq + 1;
   let d = rs[0];
   if (rs.length > 1) {
     try { d = await combineInWorker(rs, combineOp); } catch (e) { setStatus(e.message, true); return; }
     if (seq !== combineSeq) return;   // mezitím přišlo novější spojení
   }
-  data = d;
+  conns = connsOf(d); data = d;
   const t1 = performance.now();
   net._reset();
   renderInfo({ draw: performance.now() - t1, combine: t1 - t0 });
+}
+
+// Čárkovaná čára od bodu k nejbližšímu místu sítě: chůze rovně mimo cesty, její čas se přičítá ke všemu
+// dál. Barví se podle času po délce stejně jako síť (kreslí ji vrstva sítě), od místa, ze kterého výsledek
+// je (při tažení jde s izochronou).
+function connsOf(d) {
+  const out = [];
+  for (const ly of layers) {
+    const m = ly.origin && ly.result && ly.result.meta;
+    if (!m || !m.entry || !m.entry_s) continue;
+    const [px, py] = toMerc(m.origin[0], m.origin[1]), [ex, ey] = toMerc(m.entry[1], m.entry[0]);
+    out.push([px - d.origin[0], py - d.origin[1], ex - d.origin[0], ey - d.origin[1], m.entry_s]);
+  }
+  return out;
 }
 
 // jen přebarvit; nový výpočet jen když nejdelší čas přesáhne spočítaný rozsah
@@ -925,6 +970,8 @@ map.on("mouseout", () => { $("hover").style.display = "none"; onLine(false); });
 // Body trasy: výchozí bod výpočtu (izochrony) a routePts. Z bodu jde cesta origin -> routePts[0] -> ...,
 // do bodu naopak ... -> routePts[0] -> origin (routePts se prodlužují od bodu izochrony dál).
 const routeLayer = L.layerGroup().addTo(map);
+// úsek trasy od jejího bodu k síti (chůze mimo cesty) čárkovaně, bíle jako chůze v trase
+const ENTRY_STYLE = { color: "#ffffff", weight: 3, opacity: 0.95, dashArray: "6 6", lineCap: "butt", interactive: false };
 let routeSeq = 0, routeKey = "", routeData = null, routeFirst = null, fitNext = false;
 let routePts = [], pendingStop = false, pickTarget = null, dragging = false;
 let modeTimes = { key: "", t: {} };   // časy trasy pro ostatní způsoby (ikony nahoře)
@@ -1099,10 +1146,17 @@ function drawRoute(r) {
       if (mid) callout(mid, dur(o.arrive - o.depart), true, pick);
     });
   }
+  // úsek od bodu trasy k nejbližšímu místu sítě (rovně, chůze mimo cesty) čárkovaně jako u izochrony
+  const ends = [cur().origin, ...routePts].filter(Boolean).map(([la, lo]) => toMerc(lo, la));
+  const isEnd = ([x, y]) => ends.some(([ex, ey]) => Math.abs(ex - x) < 1 && Math.abs(ey - y) < 1);
   for (const leg of r.legs) {
     if (!leg.line || leg.line.length < 2) continue;
-    const ll = leg.line.map(([x, y]) => toWgs(x, y)), walk = !leg.route && leg.mode === "walk";
-    ll.forEach(p => bounds.extend(p));
+    const L0 = leg.line, n = L0.length, head = isEnd(L0[0]), tail = (n > 2 || !head) && isEnd(L0[n - 1]);
+    L0.forEach(([x, y]) => bounds.extend(toWgs(x, y)));
+    if (head) L.polyline([toWgs(...L0[0]), toWgs(...L0[1])], ENTRY_STYLE).addTo(routeLayer);
+    if (tail) L.polyline([toWgs(...L0[n - 2]), toWgs(...L0[n - 1])], ENTRY_STYLE).addTo(routeLayer);
+    const ll = L0.slice(head ? 1 : 0, tail ? n - 1 : n).map(([x, y]) => toWgs(x, y)), walk = !leg.route && leg.mode === "walk";
+    if (ll.length < 2) continue;
     L.polyline(ll, { color: walk ? "#ffffff" : legColor(leg), weight: walk ? 5 : 6, opacity: 1, dashArray: walk ? "1 9" : null,
                      lineCap: "round", interactive: false }).addTo(routeLayer);
   }

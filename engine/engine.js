@@ -570,9 +570,9 @@ function nearest(M, mx, my, lat, k, maxM) {
 function originSources(M, mx, my, lat) {
   const P = META.params, v = P.walk_kmh / 3.6;
   let near = nearest(M, mx, my, lat, 4, P.snap_max_m);
-  // daleko od sítě (les, voda, auto mimo silnice): nejbližší načtený uzel a chůze k němu
-  // (ensureNearest předem načte dlaždice, kde nejbližší uzel opravdu leží)
-  if (!near.length) near = nearest(M, mx, my, lat, 1, Infinity);
+  // dál od sítě (les, voda, auto mimo silnice, mimo ČR): nejbližší načtený uzel a chůze k němu, hledá se
+  // ve zdvojovaném okruhu (ensureNearest / nearReady předem načte dlaždice, kde nejbližší uzel opravdu leží)
+  for (let r = 2 * P.snap_max_m; !near.length && r < 4e6; r *= 2) near = nearest(M, mx, my, lat, 1, r);
   if (!near.length) throw new Error("V okolí bodu není žádná síť.");
   return [Int32Array.from(near, n => n[0]), Float64Array.from(near, n => n[1] * P.offnet_detour / v)];
 }
@@ -599,13 +599,14 @@ async function ensureNearest(M, mx, my, lat) {
 async function nearReady(M, x, y, lat) {   // v okolí bodu žádný uzel -> dotáhnout dlaždice s nejbližším
   if (!nearest(M, x, y, lat, 1, META.params.snap_max_m).length) await ensureNearest(M, x, y, lat);
 }
-// Výchozí bod dál než snap_max_m od sítě -> přesune se na nejbližší místo sítě (vrací [x, y], jinak null)
-async function snapFar(M, mx, my, lat) {
-  await ensureTiles(M, tilesNear(M, mx, my, (META.params.snap_max_m + 200) * scaleAt(lat)));
-  if (nearest(M, mx, my, lat, 1, META.params.snap_max_m).length) return null;
-  await ensureNearest(M, mx, my, lat);
-  const [n] = nearest(M, mx, my, lat, 1, Infinity);
-  return n ? xyOf(M, n[0]) : null;
+// Nejbližší uzel sítě k bodu v libovolné vzdálenosti (načte okolí bodu a dlaždici, kde uzel leží):
+// [uzel, metry] nebo null. Bod se nikam nepřesouvá - k času se přičte chůze k síti (originSources).
+async function nearestAny(M, mx, my, lat) {
+  const P = META.params;
+  await ensureTiles(M, tilesNear(M, mx, my, (P.snap_max_m + 200) * scaleAt(lat)));
+  let [n] = nearest(M, mx, my, lat, 1, P.snap_max_m);
+  if (!n) { const d = await ensureNearest(M, mx, my, lat); if (isFinite(d)) [n] = nearest(M, mx, my, lat, 1, d + 1); }
+  return n || null;
 }
 const toLonLat = (x, y) => [x / 6378137 * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) * 180 / Math.PI];
 
@@ -1974,14 +1975,16 @@ async function computeImpl(q, say, onPartial) {
   const rev = !!q.arrive;   // "do bodu": časy z každého místa do bodu (u MHD s příjezdem do q.depS)
   const access = q.mode === "transit" && ACCESS_LABEL[q.access] ? q.access : null;   // auto/kolo k zastávce
   const M = await getMode(graphMode);
-  let snapped = null;
-  {   // bod daleko od sítě (les, voda, mimo ČR): počítá se z nejbližšího místa sítě, stránka tam posune značku
-    const [x0, y0] = toMerc(q.lon, q.lat), xy = await snapFar(M, x0, y0, q.lat);
-    if (xy) { const [lon, lat] = toLonLat(xy[0], xy[1]); q = { ...q, lon, lat }; snapped = [lat, lon]; }
-  }
   const budget = Math.round(q.minutes * 60), [mx, my] = toMerc(q.lon, q.lat), sc = scaleAt(q.lat);
   const meta = { mode: q.mode, origin: [q.lon, q.lat], minutes: q.minutes, waves: 1 };
-  if (snapped) meta.snapped = snapped;
+  {   // napojení na síť: bod zůstává, kde je (i daleko od sítě), k času se přičte chůze k nejbližším uzlům
+    const e = await nearestAny(M, mx, my, q.lat);
+    if (e) {
+      const [x, y] = xyOf(M, e[0]), [lon, lat] = toLonLat(x, y), P = META.params;
+      meta.entry = [lat, lon]; meta.entry_m = Math.round(e[1]);
+      meta.entry_s = Math.ceil(e[1] * P.offnet_detour / (P.walk_kmh / 3.6));   // stejně jako originSources
+    }
+  }
   if (access) meta.access = access;
   if (rev) meta.arrive = true;
   let visited, tRoute = 0, nTiles = 0, direct = null, core = false, G = M;

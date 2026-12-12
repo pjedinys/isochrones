@@ -159,9 +159,12 @@ class Graph:
         nodes, d = self.nearest(lon, lat, k=k, max_dist=max_dist)
         nodes, d = nodes[0], d[0]
         ok = nodes >= 0
+        if not ok.any():   # dál od sítě (les, voda): nejbližší uzel (do 5 km) a chůze k němu, jako engine.js
+            nodes, d = self.nearest(lon, lat, k=1)
+            nodes, d = nodes[0], d[0]
+            ok = nodes >= 0
         if not ok.any():
-            raise ValueError(f"Bod je dál než {max_dist:.0f} m od sítě ({self.mode}) – "
-                             "nejspíš mimo ČR nebo uprostřed vodní plochy/lesa bez cest.")
+            raise ValueError(f"V okolí bodu není žádná síť ({self.mode}) - nejspíš mimo ČR.")
         t = d[ok] * C.OFFNET_DETOUR / (C.WALK_KMH / 3.6)
         x, y = to_merc(lon, lat)
         return nodes[ok], t, (float(x), float(y))

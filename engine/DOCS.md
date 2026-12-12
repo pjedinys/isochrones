@@ -53,7 +53,7 @@ import * as engine from "./engine/engine.js";
 | `internals` | Vnitřní funkce pro testy (`getMode`, `dijkstra`, …). Nejsou stabilní API. |
 
 Chyby jsou běžné `Error` s českou zprávou, např. pro neznámý mód nebo datum mimo platnost jízdních
-řádů. Bod daleko od sítě chybu nevyhodí: přesune se na nejbližší uzel, viz `meta.snapped`.
+řádů. Bod daleko od sítě chybu nevyhodí: zůstává, kde je, a k času se přičte chůze k síti, viz `meta.entry`.
 
 ### client.js (hlavní vlákno)
 
@@ -156,7 +156,7 @@ for (let e = 0; e < ea.length; e++) {
 | Pole | Význam |
 |---|---|
 | `mode`, `origin` (`[lon, lat]`), `minutes`, `arrive`, `access` | Parametry dotazu. |
-| `snapped` | `[lat, lon]`: bod byl dál než 600 m od sítě (les, voda, auto mimo silnice, mimo ČR) a výpočet běžel z nejbližšího uzlu. Aplikace by tam měla posunout značku. Do 600 m se bod nepřesouvá, k času se přičte chůze k nejbližším uzlům. |
+| `entry`, `entry_m`, `entry_s` | `[lat, lon]` nejbližšího uzlu sítě, vzdálenost k němu v metrech a čas chůze k němu v sekundách. Bod se nikdy nepřesouvá: k času se přičte chůze rovně k síti (`walk_kmh`, vzdálenost × `offnet_detour`), do 600 m k až 4 nejbližším uzlům, dál (les, voda, auto mimo silnice, mimo ČR) k nejbližšímu v libovolné vzdálenosti. Aplikace k němu kreslí čárkovanou čáru obarvenou podle času po délce (0 u bodu, `entry_s` u sítě). |
 | `lod` | `{ z, coarse }`: mimo okolí bodu jen hlavní silnice. Celá síť ve výřezu se načte od zoomu `z` (dotazem s `view`). |
 | `clipped` | Dosah naráží na okraj dat (státní hranice). |
 | `partial` | Průběžný výsledek z `onPartial` (časy u okraje načtené oblasti mohou být vyšší než konečné). |
@@ -264,8 +264,8 @@ po obou stranách zvlášť), nahradí oba chodníky osa ulice s časem rychlej�
    dlaždic a novým výpočtem. U MHD se v jednom rRAPTORu spočítají všechny odjezdy hodiny a z nich
    se vyberou různá spojení. Každé se pak složí zpětně z předchůdců po kolech (`raptorTrace`).
    Samostatné úseky dotahují dlaždice směrem k cíli s dolní mezí jako A*.
-7. **Bod mimo síť**: nejbližší uzel v libovolné vzdálenosti. Dlaždice se berou podle vzdálenosti
-   obálky a načtou se jen ty, kde může ležet bližší uzel (obvykle 1-2).
+7. **Bod mimo síť**: zůstává, kde je, a napojí se chůzí na nejbližší uzel v libovolné vzdálenosti.
+   Dlaždice se berou podle vzdálenosti obálky a načtou se jen ty, kde může ležet bližší uzel (obvykle 1-2).
 
 ## Formáty dat
 
