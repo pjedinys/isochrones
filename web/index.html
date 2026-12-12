@@ -33,7 +33,7 @@
   .pill svg { width: 18px; height: 18px; fill: currentColor; }
   .pill:hover, .rbtn:hover, .tab:hover { background: var(--bg); }
   .icon { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; width: 30px; height: 30px; border-radius: 50%; }
-  .icon:hover, .swap:hover { background: var(--bg); }
+  .icon:hover { background: var(--bg); }
   label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
   select, input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
     background: var(--bg); color: var(--ink); font: inherit; }
@@ -51,18 +51,19 @@
     color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
   .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .places { position: relative; }
-  .places.swap-on { padding-right: 34px; }   /* místo pro tlačítko prohození, jen když je vidět */
-  .prow { position: relative; display: grid; grid-template-columns: 24px 1fr auto; gap: 2px; align-items: center; margin: 5px 0; }
+  /* sloupec pro × je vyhrazený vždy, aby pole při jeho objevení neposkakovala */
+  .prow { position: relative; display: grid; grid-template-columns: 24px 1fr 22px; gap: 2px; align-items: center; margin: 5px 0; }
   .prow + .prow::before { content: ""; position: absolute; left: 11px; top: -15px; height: 20px; border-left: 2px dotted var(--muted); opacity: .6; }
   .prow input { padding: 7px 9px; background: var(--bg); }
   .prow.pick input { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .pdot { justify-self: center; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--muted); }
   .pdot.end { width: 12px; height: 12px; border: 0; background: #e53935; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
   .pdot.via { width: 9px; height: 9px; border-color: #fb8c00; background: #fb8c00; }
-  .px { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 0; }
-  .swap { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%;
-    border: 0; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
-  .swap svg { width: 22px; height: 22px; fill: currentColor; }
+  .px { justify-self: center; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 0; }
+  .pact { display: flex; align-items: center; gap: 12px; padding: 0 24px 0 24px; }   /* pod poli: zastávka, prohození */
+  .pact .link { padding: 0; }
+  .pact .swapl { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
+  .swapl svg { width: 16px; height: 16px; fill: currentColor; }
   .when { margin-top: 8px; }
   .when .dt { display: flex; gap: 6px; margin-top: 6px; }
   .when .dt input { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
@@ -143,7 +144,6 @@
   .link { display: block; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px;
     padding: 6px 0 0; cursor: pointer; text-align: left; }
   .link:disabled { opacity: .4; cursor: default; }
-  #add-stop { padding: 0 0 0 24px; }
   #hover { position: absolute; z-index: 650; pointer-events: none; padding: 2px 7px; border-radius: 4px;
     background: rgba(20,20,20,.85); color: #fff; font-size: 12px; display: none; white-space: nowrap; }
   .maplegend { background: var(--panel); color: var(--ink); padding: 6px 10px; border-radius: 8px; min-width: 170px; max-width: 250px;
@@ -172,7 +172,7 @@
     <div class="scroll">
     <div class="top">
       <div class="head">
-        <h1>Izochrony ČR</h1>
+        <h1>Izochrony</h1>
         <button id="add-layer" class="pill" title="Další výpočet přes tento – jiné místo nebo jiný způsob dopravy"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="add"/></svg>Porovnat</button>
         <button id="fold" class="icon" title="Sbalit panel" aria-expanded="true">▲</button>
       </div>
@@ -197,11 +197,11 @@
         <button data-a="bike" aria-pressed="false" title="Bike and ride: kolem k zastávce, zamknout (1 min), dál MHD a pěšky">kolo nechat</button>
         <button data-a="bike_train" aria-pressed="false" title="Kolem k nádraží, vlakem s kolem (i s přestupy), od vlaku dál kolem">kolo do vlaku</button>
       </div>
-      <div class="places">
-        <div id="place-rows"></div>
-        <button id="swap" class="swap" title="Prohodit začátek a konec" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="swap"/></svg></button>
+      <div class="places"><div id="place-rows"></div></div>
+      <div class="pact" id="pact" hidden>
+        <button id="add-stop" class="link">+ Přidat zastávku</button>
+        <button id="swap" class="link swapl" title="Prohodit začátek a konec"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="swap"/></svg>Prohodit</button>
       </div>
-      <button id="add-stop" class="link" hidden>+ Přidat zastávku</button>
       <div class="when">
         <div class="seg" id="dir">
           <button data-d="out" aria-pressed="true" title="Kam se z bodu dostanete (odjezd z bodu)">Odjezd</button>
@@ -949,8 +949,8 @@ function renderPlaces() {
            `title="Souřadnice „lat, lon“, nebo klikněte sem a pak do mapy">${del}</div>`;
   }).join("");
   $("swap").hidden = !routePts.length || !cur().origin;
-  $("swap").parentElement.classList.toggle("swap-on", !$("swap").hidden);
   $("add-stop").hidden = !routePts.length || pendingStop;
+  $("pact").hidden = $("swap").hidden && $("add-stop").hidden;
 }
 function showCoords() {   // při tažení značky: jen hodnota pole
   const o = cur().origin, inp = document.querySelector('#place-rows input[data-k="o"]');
