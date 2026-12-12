@@ -2,7 +2,7 @@
 
 Zákaz "z cesty F přes uzel V do cesty T" (no_*), nebo příkaz "z F přes V jen do T" (only_*).
 Uvažují se jen zákazy přes uzel (přes cestu jsou vzácné a vynechávají se) a ty, které platí pro
-osobní auta (bez except=motorcar/motor_vehicle; restriction:motorcar má přednost).
+osobní auta (bez except=motorcar/motor_vehicle - restriction:motorcar má přednost).
 
 Uplatnění rozdělením uzlu: každá hrana, která do V vjíždí z cesty se zákazem, dostane vlastní
 kopii V (stejné souřadnice) a z kopie vedou jen povolené hrany. Ostatní hrany do V zůstávají
@@ -91,7 +91,7 @@ def apply(n, src, dst, way_e, restr):
         applied += 1
         for e in ein:
             forbidden[int(e)] |= bad
-    new_dst = dst.copy()   # int64; volající převede
+    new_dst = dst.copy()   # int64 - volající převede
     add_from, add_src, copy_of = [], [], []
     for e_in, bad in forbidden.items():
         v = int(dst[e_in])

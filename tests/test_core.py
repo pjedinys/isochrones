@@ -19,7 +19,7 @@ def test_dijkstra_matches_scipy():
     keep = u != v
     g = csr_matrix((w[keep], (u[keep], v[keep])), shape=(n, n))
     g.sum_duplicates()
-    # scipy bere u duplicit součet; pro srovnání použijeme jen unikátní dvojice
+    # scipy bere u duplicit součet - pro srovnání použijeme jen unikátní dvojice
     ref = sp_dijkstra(g, indices=[0, 5], min_only=True, limit=120)
     dist = np.full(n, np.inf)
     vis = dijkstra(g.indptr.astype(np.int64), g.indices.astype(np.int32), g.data.astype(np.float64),
@@ -90,7 +90,7 @@ T8 = 8 * H
 
 
 def _net(min_transfer=None):
-    # A=0 B=1 C=2 D=3;  linka 1: A->B->C (8:00, 8:10);  linka 2: B->D (8:06, 8:20)
+    # A=0 B=1 C=2 D=3 - linka 1: A->B->C (8:00, 8:10) - linka 2: B->D (8:06, 8:20)
     trips = [
         ([0, 1, 2], [T8, T8 + 300, T8 + 600], [T8, T8 + 300, T8 + 600]),
         ([0, 1, 2], [T8 + 600, T8 + 900, T8 + 1200], [T8 + 600, T8 + 900, T8 + 1200]),
@@ -116,7 +116,7 @@ def test_raptor_min_transfer_time_misses_connection():
 
 def test_raptor_footpath_and_rounds():
     tt = _net()
-    # pěší přestup C -> D 3 min; s 1 kolem nelze D dosáhnout vozidlem z B
+    # pěší přestup C -> D 3 min - s 1 kolem nelze D dosáhnout vozidlem z B
     tau, r = run(tt, [(0, 0)], T8 - 120, fp=[(2, 3, 180)], rounds=1)
     assert tau[3] == T8 + 600 + 180 and r[3] == 1
 
@@ -129,7 +129,7 @@ def test_raptor_no_pickup_respected():
 
 
 def test_overtaking_split_and_express_found():
-    # osobák 8:00 A->C za 30 min, rychlík 8:05 A->C za 10 min (předjíždí) – stejné zastávky
+    # osobák 8:00 A->C za 30 min, rychlík 8:05 A->C za 10 min (předjíždí) - stejné zastávky
     trips = [([0, 1, 2], [T8, T8 + 900, T8 + 1800], [T8, T8 + 900, T8 + 1800]),
              ([0, 1, 2], [T8 + 300, T8 + 600, T8 + 900], [T8 + 300, T8 + 600, T8 + 900])]
     tt = Timetable.for_date(FakeFeed(3, trips), dt.date(2026, 12, 11))
@@ -139,7 +139,7 @@ def test_overtaking_split_and_express_found():
 
 
 def test_after_midnight_trip_from_previous_day():
-    # spoj dne D jede 24:30 -> 24:50; v jízdním řádu dne D+1 musí být 00:30 -> 00:50
+    # spoj dne D jede 24:30 -> 24:50 - v jízdním řádu dne D+1 musí být 00:30 -> 00:50
     trips = [([0, 1], [24 * H + 1800, 24 * H + 3000], [24 * H + 1800, 24 * H + 3000])]
     feed = FakeFeed(2, trips)
     tt = Timetable.for_date(feed, feed.day0 + dt.timedelta(days=1))

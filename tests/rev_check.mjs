@@ -3,7 +3,7 @@
 // Auto/kolo/chůze: obrácený výpočet z cíle D dá čas T(u) z uzlu u do D. Dopředný Dijkstra z téhož
 // uzlu u musí dát do uzlů, na které se D přichytí (+ dojití do D), přesně totéž.
 // MHD (okno 0, příjezd A): z místa u s odjezdem A - T(u) se do cíle dojede nejpozději v A
-// (dopředný výpočet smí být rychlejší – z bodu se přichytí na víc uzlů).
+// (dopředný výpočet smí být rychlejší - z bodu se přichytí na víc uzlů).
 import { engineFor } from "./engine_node.mjs";
 
 const [, , siteDir, queriesJson] = process.argv;
@@ -25,7 +25,7 @@ for (const q of queries) {
   let checked = 0, bad = 0, maxd = 0;
   if (q.mode !== "transit") {
     const M = await E.getMode(q.mode);
-    const id = new Map();   // souřadnice -> uzel (jen jednoznačné; most nad silnicí má dva uzly)
+    const id = new Map();   // souřadnice -> uzel (jen jednoznačné - most nad silnicí má dva uzly)
     M.tiles.forEach(T => { if (T) for (let i = 0; i < T.n; i++) { const k = T.x[i] + "," + T.y[i]; id.set(k, id.has(k) ? -1 : T.start + i); } });
     const [mx, my] = E.toMerc(q.lon, q.lat);
     const [dn, dt] = E.originSources(M, mx, my, q.lat);

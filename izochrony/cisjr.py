@@ -5,20 +5,20 @@
     python -m izochrony.cisjr --offline                # bez sítě, jen ze stažených souborů
 
 Zdroje (ftp://ftp.cisjr.cz, stahují se do data/raw/cisjr/, znovu jen při změně velikosti/času):
-  netex/NeTEx_VerejnaLinkovaDoprava.zip    autobusy, JDF -> NeTEx; jeden XML = jedna verze linky
+  netex/NeTEx_VerejnaLinkovaDoprava.zip    autobusy, JDF -> NeTEx - jeden XML = jedna verze linky
   netex/NeTEx_DrahyMestske.zip             tramvaje, trolejbusy, metro, lanovky (JDF -> NeTEx)
   netex/NeTEx_GVD<r>.zip + _updates_*.zip  vlaky: kmenový JŘ a měsíční změny (CZPTT -> NeTEx)
   draha/celostatni/szdc/<r>/JR<r>.zip      kmenový JŘ vlaků v CZPTT (dokud NeTEx kmen neexistuje)
   draha/celostatni/szdc/<r>/<YYYY-MM>/     jednotlivé zprávy CZPTT (gzip): nové trasy PA_* (bere se
                                            jen měsíc, který ještě nepokrývá NeTEx update) a odřeknutí
-                                           cancel_PA_* (jen v NeTEx chybí; bere se začátek v okně)
+                                           cancel_PA_* (jen v NeTEx chybí - bere se začátek v okně)
 
 Souřadnice: oficiální data žádné nemají (JDF je nemá, NeTEx má prázdné <Location/>). Proto
 (zdroj je u každé zastávky ve sloupci stops.txt cis_coord_source):
   vlaky    OSM uzly railway=station/halt podle kódu SR70 (railway:ref, uic_ref), pak přesný název
            (i nástupiště a zastavovací místa train=yes), pak stejný název do 15 km od sousedních
            stanic vlaku (*_okoli)
-  bus/MHD  1) stops.txt komunitního převodu JrUtil (data.jr.ggu.cz; přes HTTP Range se stáhne jen
+  bus/MHD  1) stops.txt komunitního převodu JrUtil (data.jr.ggu.cz - přes HTTP Range se stáhne jen
            tento soubor ze zipu), pak název v OSM a GTFS PID (lokální soubory v data/raw), vše
            přesně i s rozepsanými zkratkami (nám., hl.nádr., žel.st. ...);
            2) názvy bez obce (MHD menších měst: 'Divadlo') dostanou obec odvozenou z linky;
@@ -26,7 +26,7 @@ Souřadnice: oficiální data žádné nemají (JDF je nemá, NeTEx má prázdn�
            4) místo do 5 km od sousedních zastávek spoje (*_okoli);
            holý název bez obce se v OSM/PID přímo nehledá (bývá to zastávka MHD jiného města).
   kontrola po spojích: spoj, který by na úseku "letěl" (> 150 km/h na > 3 km), má zastávku
-           s polohou stejnojmenné obce jinde; zůstane nejdelší věrohodná posloupnost jeho zastávek,
+           s polohou stejnojmenné obce jinde - zůstane nejdelší věrohodná posloupnost jeho zastávek,
            ostatní se hledají stejným názvem do 5 km od sousedů v ní (zvláštní zastávka jen pro tyto
            spoje, *_spoj), jinak je spoj vynechá. Zastávka, do/z které by spoje většinou jely
            > 150 km/h, souřadnice ztratí.
@@ -35,14 +35,14 @@ s --keep-unlocated zůstanou s prázdnými souřadnicemi.
 
 Pravidla převodu:
   * verze linek JDF (stejná licence = PublicCode): v daný den platí verze s nejpozdějším
-    „platnost od“ (FromDate <= den <= ToDate); při shodě má přednost výlukový JŘ, pak delší
+    "platnost od" (FromDate <= den <= ToDate) - při shodě má přednost výlukový JŘ, pak delší
     platnost a vyšší číslo souboru. Starší verze v CIS zůstávají s plnou platností, proto to nutné.
   * časy JDF nemají posun dne: pokles času o víc než 12 h = přechod přes půlnoc (+24 h).
-  * vlaky: trasa (PA) s novější zprávou nahrazuje starší; odklonová trasa (CZReroute) odečte dny
-    CZOriginalCalendar od původní PA; odřeknutí (CZCanceledPTTMessage) odečte své dny, pokud je
+  * vlaky: trasa (PA) s novější zprávou nahrazuje starší - odklonová trasa (CZReroute) odečte dny
+    CZOriginalCalendar od původní PA - odřeknutí (CZCanceledPTTMessage) odečte své dny, pokud je
     novější než zpráva trasy. Zastávka = místo s úkonem 0001/0028/0029/0030, mimo úsek Sv (C4)
-    a služební jízdu; 0028 jen nástup, 0029 jen výstup, 0030 na znamení (pickup/drop_off 3).
-  * kalendář: jen calendar_dates.txt (calendar.txt má jen hlavičku); okno začíná den před --start,
+    a služební jízdu - 0028 jen nástup, 0029 jen výstup, 0030 na znamení (pickup/drop_off 3).
+  * kalendář: jen calendar_dates.txt (calendar.txt má jen hlavičku) - okno začíná den před --start,
     aby byly noční spoje přes půlnoc (v ten den jen spoje končící po půlnoci).
   * routes.txt má navíc cis_source (bus/mhd/rail), cis_licence a cis_ids (kód IDS z JdfLinExt,
     30001 = PID) - podle nich lze při slučování s GTFS PID vyřadit duplicitní linky.
@@ -297,7 +297,7 @@ class CoordIndex:
 
     def add_layer(self, src: str, items, max_spread: float = 1000.0, bare_ok: bool = False):
         """bare_ok: vrstva smí odpovídat i na holý název bez obce ('Senorady') - jen názvy JDF
-        (JrUtil); v OSM/PID je holý název typicky zastávka MHD jednoho z mnoha měst."""
+        (JrUtil) - v OSM/PID je holý název typicky zastávka MHD jednoho z mnoha měst."""
         exact, loose = self._group(src, list(items), max_spread, raw=True)
         self.layers.append((src, exact, loose, bare_ok))
         self._ready = False
@@ -333,7 +333,7 @@ class CoordIndex:
                 disp[town][town_name] += 1
                 towns[town].append((lat, lon))
                 self._place_towns[place].add(town)
-        self._tp = defaultdict(list)    # (obec, místo) -> body; obec "" = holý název
+        self._tp = defaultdict(list)    # (obec, místo) -> body - obec "" = holý název
         for town_name, place, lat, lon, src in self._raw:
             self._tp[(loose_key(town_name) if town_name else "", place)].append((lat, lon, src))
         self._town_disp = {t: max(d, key=d.get) for t, d in disp.items()}
@@ -349,7 +349,7 @@ class CoordIndex:
 
     def town_hint(self, bare: list[str], comma_towns: list[str]) -> str | None:
         """Obec pro názvy bez obce (MHD: 'Divadlo') hlasováním: v kterých obcích existuje zastávka
-        'obec,název'; obce z ostatních zastávek téže linky mají malou váhu navíc."""
+        'obec,název' - obce z ostatních zastávek téže linky mají malou váhu navíc."""
         if not self._ready:
             self._prepare()
         votes = defaultdict(float)
@@ -399,7 +399,7 @@ class CoordIndex:
 
     def near(self, name: str, lat: float, lon: float, radius: float = 5000.0):
         """Místo (poslední část názvu) nejblíž bodu (lat, lon) do radius - pro zastávky, jejichž
-        obec v JDF je jen část města ('Fryštát,aut.nádr.'); bod = sousední zastávky spoje."""
+        obec v JDF je jen část města ('Fryštát,aut.nádr.') - bod = sousední zastávky spoje."""
         if not self._ready:
             self._prepare()
         k = name_key(name)
@@ -414,7 +414,7 @@ class CoordIndex:
         return (sum(p[0] for p in cl) / len(cl), sum(p[1] for p in cl) / len(cl), n0[2] + "_okoli")
 
     def near_name(self, name: str, lat: float, lon: float, radius: float = 5000.0):
-        """Stejný název (obec i místo) nejblíž bodu do radius; pak zastávka pojmenovaná jen obcí
+        """Stejný název (obec i místo) nejblíž bodu do radius - pak zastávka pojmenovaná jen obcí
         ('Chlumčany' pro 'Chlumčany,obec'), u holého názvu místo v libovolné obci. Pro zastávky,
         jejichž poloha podle názvu patří stejnojmenné obci jinde (bod = sousedé ve spoji)."""
         if not self._ready:
@@ -441,7 +441,7 @@ class CoordIndex:
 
 
 def osm_stop_nodes(pbf: Path, cache: Path) -> list[dict]:
-    """Uzly zastávek a stanic z OSM (pyosmium, ~10 s); cache podle velikosti a času .pbf."""
+    """Uzly zastávek a stanic z OSM (pyosmium, ~10 s) - cache podle velikosti a času .pbf."""
     sig = f"{pbf.stat().st_size}:{int(pbf.stat().st_mtime)}"
     meta = cache.with_name(cache.name + ".meta")
     if cache.exists() and meta.exists() and meta.read_text() == sig:
@@ -685,7 +685,7 @@ def netex_rail_msgs(fh, win: Window, operators: dict) -> list[RailMsg]:
 
 # ------------------------------------------------------------------ CZPTT (DJŘ_CIS)
 def parse_czptt(data: bytes, win: Window) -> RailMsg | tuple | None:
-    """Zpráva CZPTTCISMessage -> RailMsg; CZCanceledPTTMessage -> ('cancel', pa, čas, maska)."""
+    """Zpráva CZPTTCISMessage -> RailMsg - CZCanceledPTTMessage -> ('cancel', pa, čas, maska)."""
     root = ET.fromstring(data)
 
     def ident(e):
@@ -700,7 +700,7 @@ def parse_czptt(data: bytes, win: Window) -> RailMsg | tuple | None:
     if root.tag == "CZCanceledPTTMessage":
         pa = next((ident(e) for e in root.iterfind("PlannedTransportIdentifiers") if e.findtext("ObjectType") == "PA"), None)
         if pa is None or root.find("CZDeactivatedSection") is not None:
-            return None   # částečné odřeknutí CIS nepředává; když už, nevíme, kde vlak jede
+            return None   # částečné odřeknutí CIS nepředává - když už, nevíme, kde vlak jede
         return ("cancel", pa, (root.findtext("CZPTTCancelation") or "").strip(), calendar(root.find("PlannedCalendar")))
     if root.tag != "CZPTTCISMessage":
         return None
@@ -965,7 +965,7 @@ class GtfsWriter:
     def _fix_teleports(self, out: list) -> list:
         """Spoj bus/MHD, který by na úseku "letěl": některá zastávka má polohu stejnojmenné obce
         jinde (poloha je podle názvu a stejný název = jedna zastávka). Zůstane nejdelší posloupnost
-        zastávek bez nevěrohodných úseků (při shodě ta, která pokrývá víc spoje); ostatní se hledají
+        zastávek bez nevěrohodných úseků (při shodě ta, která pokrývá víc spoje) - ostatní se hledají
         stejným názvem u sousedů v posloupnosti (zastávka zvlášť pro tyto spoje), jinak se vynechají."""
         n = len(out)
         if n < 2 or any(o[0][7] != "J" for o in out):
@@ -1257,7 +1257,7 @@ class FtpSession:
 
 
 def ftp_fetch(ftp: ftplib.FTP, remote: str, local: Path) -> bool:
-    """Stáhne soubor, pokud se změnil (velikost + MDTM); přerušené stahování naváže (REST)."""
+    """Stáhne soubor, pokud se změnil (velikost + MDTM) - přerušené stahování naváže (REST)."""
     size = ftp.size(remote)
     try:
         mdtm = ftp.sendcmd("MDTM " + remote)[4:].strip()
@@ -1543,7 +1543,7 @@ def _czptt_into(rm: RailMerger, data: bytes, win: Window):
 
 
 def apply_town_hint(journeys: list, coords: CoordIndex, line: dict | None):
-    """Názvy bez obce (MHD menších měst: 'Divadlo') doplní obcí odvozenou z linky; když ji nelze
+    """Názvy bez obce (MHD menších měst: 'Divadlo') doplní obcí odvozenou z linky - když ji nelze
     určit, zastávka zůstane vázaná na licenci linky (stejný název v jiném městě je jiná zastávka)."""
     names = {s[2] for j, _ in journeys for s in j.stops}
     # holý název, který sám jednoznačně existuje (zastávka v obci bez části: 'Senorady'), zůstává

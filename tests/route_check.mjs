@@ -1,5 +1,5 @@
 // Trasy z engine/engine.js: čas trasy autem/kolem/pěšky = čas v cíli podle výpočtu izochrony (probe),
-// trasa MHD končí v cíli a její úseky jdou časově po sobě; varianty spojů jsou různé a seřazené.
+// trasa MHD končí v cíli a její úseky jdou časově po sobě - varianty spojů jsou různé a seřazené.
 // Do bodu (arrive): trasa z cíle do bodu izochrony s příjezdem nejpozději v depS.
 // Použití: node tests/route_check.mjs <site> '<json>'
 import { engineFor } from "./engine_node.mjs";
@@ -12,7 +12,7 @@ for (const q of JSON.parse(queriesJson)) {
   const probe = iso ? iso.meta.probes[0] * 60 : null;
   let route = r.total, ordered = true, distinct = true, inTime = true;
   if (r.options) {
-    // první varianta = odjezd přesně v depS (z bodu: příjezd − depS; do bodu: depS − odjezd)
+    // první varianta = odjezd přesně v depS (z bodu: příjezd - depS - do bodu: depS - odjezd)
     route = q.arrive ? q.depS - r.options[0].depart : r.options[0].arrive - q.depS;
     r.options.forEach((o, i) => {
       let prevEnd = -Infinity;

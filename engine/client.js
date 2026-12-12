@@ -5,7 +5,7 @@
  *   const iso = await engine.compute({ lat: 50.087, lon: 14.421, mode: "walk", minutes: 15 });
  *
  * workers > 1: víc workerů, každý kanál (výpočet, vrstva) zůstává u jednoho z nich, takže různé
- * kanály počítají souběžně (porovnání A × B). Každý worker má vlastní data v paměti.
+ * kanály počítají souběžně (porovnání A x B). Každý worker má vlastní data v paměti.
  * Popis dotazů a výsledků: engine/DOCS.md.
  */
 export class IsochroneEngine {
@@ -37,7 +37,7 @@ export class IsochroneEngine {
     return wi;
   }
 
-  // worker pro kanál: už přidělený; nový kanál dostane worker, kterému ještě žádný kanál nepatří,
+  // worker pro kanál: už přidělený - nový kanál dostane worker, kterému ještě žádný kanál nepatří,
   // jinak nový (do počtu workers), jinak nejméně vytížený
   _pick(key) {
     if (this._aff.has(key)) return this._aff.get(key);
@@ -108,7 +108,7 @@ export class IsochroneEngine {
     return Promise.all(this._ws.map((_, wi) => this._call(wi, { cmd: "warmup", q: query }).catch(() => false)));
   }
 
-  /** Ukončí workery; nevyřízené dotazy skončí chybou. */
+  /** Ukončí workery - nevyřízené dotazy skončí chybou. */
   terminate() {
     for (const x of this._ws) x.w.terminate();
     for (const p of this._pending.values()) p.reject(new Error("terminated"));

@@ -7,7 +7,7 @@ from izochrony.polygons import isochrone_polygons
 
 
 def lattice(n=81, step=10.0, speed=1.0):
-    """Čtvercová mřížka n×n uzlů, krok 10 m, 1 m/s, obousměrné hrany.
+    """Čtvercová mřížka nxn uzlů, krok 10 m, 1 m/s, obousměrné hrany.
 
     Leží u rovníku na nultém poledníku: měřítko Mercatoru je tam 1, takže
     jednotky EPSG:3857 = metry a plochy přes EPSG:3035 se dají srovnat přímo.
@@ -58,7 +58,7 @@ def test_bands_sum_to_cumulative():
 
 def test_nearest_grid_index():
     g, c = lattice()
-    # bod 3 m od uzlu (400, 400) -> ten uzel; vzdálenost na rovníku = metry
+    # bod 3 m od uzlu (400, 400) -> ten uzel - vzdálenost na rovníku = metry
     lon, lat = 400 / 6378137 * 180 / np.pi, 0.0
     lat = np.degrees(2 * np.arctan(np.exp(403 / 6378137)) - np.pi / 2)
     nodes, d = g.nearest(lon, lat, k=2, max_dist=50)

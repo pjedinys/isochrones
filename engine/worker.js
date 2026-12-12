@@ -13,7 +13,7 @@
  *   { cmd: "warmup", id, q }                                zahřátí malým výpočtem (nízká priorita)
  * Odpovědi: { id, progress } (text), { id, partial } (průběžná izochrona), { id, result }, { id, error }.
  * Výpočty jdou za sebou. Novější dotaz téhož kanálu (channel) starší, který ještě nezačal, přeskočí
- * (error "superseded"); dotaz s low: true přeskočí i jakýkoli novější dotaz bez low.
+ * (error "superseded") - dotaz s low: true přeskočí i jakýkoli novější dotaz bez low.
  */
 import * as E from "./engine.js";
 

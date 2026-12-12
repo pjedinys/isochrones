@@ -1,7 +1,7 @@
 """Kontrakce řetězců uzlů stupně 2.
 
-OSM mapuje každou zatáčku jako uzel; pro routing je důležitá jen křižovatka. Uzly
-se dvěma různými sousedy se z grafu vypustí a hrany se sečtou – zvlášť čas tam
+OSM mapuje každou zatáčku jako uzel - pro routing je důležitá jen křižovatka. Uzly
+se dvěma různými sousedy se z grafu vypustí a hrany se sečtou - zvlášť čas tam
 a zpět, takže jednosměrky i různé rychlosti v řetězci zůstávají přesné.
 Aby šel výchozí bod a zastávka přichytit blízko a rastr měl dost bodů, řetězec se
 po `max_len` metrech rozdělí (ponechaný mezilehlý uzel).
@@ -121,7 +121,7 @@ def _emit(ptr, nbr, t_out, keep, fla):
 
 
 def contract(n, src, dst, w, x, y, max_len, force_keep=None, edge_flag=None):
-    """Vrátí (ponechané uzly, src, dst, w, příznak) – indexy hran jsou do pole ponechaných uzlů.
+    """Vrátí (ponechané uzly, src, dst, w, příznak) - indexy hran jsou do pole ponechaných uzlů.
     Příznak hrany (např. chodník) se přes řetězec skládá jako AND."""
     ptr, nbr, t_out, ln, fla = undirected_adjacency(n, src, dst, w, x, y, edge_flag)
     deg = np.diff(ptr)

@@ -1,6 +1,6 @@
 """Jádro sítě (LOD, auto a kolo): časy v uzlech jádra se rovnají plnému detailu (web/worker.js v Node).
 
-Potřebuje export site/ s jádrem auta a Node; jinak se přeskočí.
+Potřebuje export site/ s jádrem auta a Node - jinak se přeskočí.
 """
 import json
 import shutil

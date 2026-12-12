@@ -18,7 +18,7 @@ def test_bike_speed_monotone_and_capped():
 
 
 def test_smoothing_and_bridge():
-    # cesta 0: 5 uzlů po 5 m s šumem; cesta 1: most přes údolí (uprostřed terén -20 m)
+    # cesta 0: 5 uzlů po 5 m s šumem - cesta 1: most přes údolí (uprostřed terén -20 m)
     h = np.array([100, 102, 99, 101, 100, 200, 180, 200], np.float32)
     seglen = np.array([5, 5, 5, 5, 999, 50, 50], np.float64)
     way_ptr = np.array([0, 5, 8], np.int64)
@@ -31,7 +31,7 @@ def test_smoothing_and_bridge():
 def test_apply_direction_and_steps():
     fwd = np.array([4.8, 4.8], np.float32)
     bwd = np.array([4.8, 4.8], np.float32)
-    slope = np.array([0.05, 0.05], np.float32)      # stoupá ve směru tam (zpět −5 % = Toblerovo maximum)
+    slope = np.array([0.05, 0.05], np.float32)      # stoupá ve směru tam (zpět -5 % = Toblerovo maximum)
     flags = np.array([0, WAY_STEPS], np.int8)
     f, b = apply("walk", fwd, bwd, slope, flags)
     assert f[0] < 4.8 < b[0]                        # tam do kopce pomaleji, zpět rychleji

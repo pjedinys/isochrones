@@ -1,7 +1,7 @@
-"""Výškopis ČÚZK (DMR 5G – digitální model reliéfu, terén bez budov a stromů).
+"""Výškopis ČÚZK (DMR 5G - digitální model reliéfu, terén bez budov a stromů).
 
-Stahuje se z ImageServeru ČÚZK v blocích 20 × 20 km v rozlišení 10 m (S-JTSK, LERC
-s tolerancí 5 cm, ~3,4 MB na blok) a ukládá se tak, jak přišel; dekóduje se až při
+Stahuje se z ImageServeru ČÚZK v blocích 20 x 20 km v rozlišení 10 m (S-JTSK, LERC
+s tolerancí 5 cm, ~3,4 MB na blok) a ukládá se tak, jak přišel - dekóduje se až při
 vzorkování. Bloky se stahují jen tam, kde leží uzly sítě (celá ČR ~ 230 bloků, ~0,8 GB).
 
     python -m izochrony.dem --region cz     # stáhne chybějící bloky pro pěší síť regionu
@@ -54,14 +54,14 @@ def fetch_block(i: int, j: int, retries: int = 4) -> bool:
             req = urllib.request.Request(URL + q, headers={"User-Agent": "izochrony/0.1"})
             with urllib.request.urlopen(req, timeout=180) as r:
                 data = r.read()
-            # chyba = JSON; jinak LERC1 ("CntZImage", i malý blok bez dat za hranicí) nebo Lerc2
+            # chyba = JSON - jinak LERC1 ("CntZImage", i malý blok bez dat za hranicí) nebo Lerc2
             if data[:1] == b"{" or not (data.startswith(b"Lerc2") or data.startswith(b"CntZImage")):
                 raise RuntimeError(data[:200].decode("utf-8", "replace"))
             tmp = path.with_suffix(".part")
             tmp.write_bytes(data)
             tmp.replace(path)
             return True
-        except Exception as e:  # síť / server – zkusit znovu s prodlevou
+        except Exception as e:  # síť / server - zkusit znovu s prodlevou
             if attempt == retries - 1:
                 raise RuntimeError(f"blok {i},{j}: {e}") from e
             time.sleep(5 * (attempt + 1))
@@ -74,7 +74,7 @@ def _decode(i: int, j: int) -> np.ndarray | None:
     path = block_path(i, j)
     if not path.exists():
         return None
-    # server vrací LERC1 ("CntZImage"); blok úplně mimo data (za hranicí) se nemusí dekódovat
+    # server vrací LERC1 ("CntZImage") - blok úplně mimo data (za hranicí) se nemusí dekódovat
     try:
         res = lerc.decode(path.read_bytes())
     except Exception:
@@ -82,7 +82,7 @@ def _decode(i: int, j: int) -> np.ndarray | None:
     if res[0] != 0:
         return None
     a = np.asarray(res[1], np.float32)
-    # pixely bez dat (mimo ČR) dekodér vrací jako 0 – rozhoduje maska platnosti
+    # pixely bez dat (mimo ČR) dekodér vrací jako 0 - rozhoduje maska platnosti
     if len(res) > 2 and res[2] is not None and getattr(res[2], "shape", None) == a.shape:
         a[~res[2]] = np.nan
     a[a <= NODATA + 1] = np.nan
@@ -90,7 +90,7 @@ def _decode(i: int, j: int) -> np.ndarray | None:
 
 
 def sample_sjtsk(x, y) -> np.ndarray:
-    """Bilineární výška (m) v bodech S-JTSK; NaN mimo stažené bloky / bez dat."""
+    """Bilineární výška (m) v bodech S-JTSK - NaN mimo stažené bloky / bez dat."""
     x = np.asarray(x, np.float64)
     y = np.asarray(y, np.float64)
     out = np.full(len(x), np.nan, np.float32)
@@ -137,8 +137,8 @@ def blocks_for_graph(region: str = C.DEFAULT_REGION, mode: str = "walk") -> list
 
 
 def download(blocks=None, pause: float = 0.2):
-    """Stáhne chybějící bloky; bez seznamu podle izochrony/dem_blocks.json (CI nemá graf
-    dřív než výškopis – graf se staví až s ním)."""
+    """Stáhne chybějící bloky - bez seznamu podle izochrony/dem_blocks.json (CI nemá graf
+    dřív než výškopis - graf se staví až s ním)."""
     import json
     if blocks is None:
         blocks = [tuple(b) for b in json.loads(BLOCK_LIST.read_text())]

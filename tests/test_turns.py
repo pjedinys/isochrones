@@ -5,7 +5,7 @@ from scipy.sparse.csgraph import dijkstra
 
 from izochrony import turns
 
-# křižovatka V=0, ramena N=1, E=2, S=3, W=4; cesty: 0 = S-V, 1 = N-V, 2 = W-V, 3 = E-V (obousměrné)
+# křižovatka V=0, ramena N=1, E=2, S=3, W=4 - cesty: 0 = S-V, 1 = N-V, 2 = W-V, 3 = E-V (obousměrné)
 ARMS = {3: 0, 1: 1, 4: 2, 2: 3}
 
 
@@ -36,7 +36,7 @@ def test_no_left_turn_forces_detour():
     n, s2, d2, copy_of = _apply(0, 0, 2)          # ze S nesmí doleva na W
     assert list(copy_of) == [0]
     out_of_copy = sorted(d2[s2 == 5].tolist())
-    assert out_of_copy == [1, 2, 3]               # N, E, otočka zpět na S – ne W
+    assert out_of_copy == [1, 2, 3]               # N, E, otočka zpět na S - ne W
     d = _dist(n, s2, d2, np.ones(len(s2)))
     assert d[4] == 4                              # S->V'->N->V->W místo S->V->W (2)
     assert d[2] == 2 and d[1] == 2                # rovně a doprava beze změny

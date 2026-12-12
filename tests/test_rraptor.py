@@ -61,7 +61,7 @@ def test_rraptor_equals_raptor_per_departure(seed):
     tt, fp_ptr, fp_to, fp_time = _random_net(rng)
     n = tt.n_stops
     # docházka jako ve skutečnosti: nejkratší chůze, tedy konzistentní s pěšími přestupy
-    # (acc[s2] <= acc[s] + přestup) – jinak by i samostatný RAPTOR nebyl monotónní v čase odjezdu
+    # (acc[s2] <= acc[s] + přestup) - jinak by i samostatný RAPTOR nebyl monotónní v čase odjezdu
     seeds = rng.choice(n, int(rng.integers(1, 5)), replace=False)
     g = csr_matrix((fp_time.astype(float), fp_to, fp_ptr), shape=(n, n))
     d = sp_dijkstra(g, indices=seeds, min_only=True) + rng.integers(0, 300)

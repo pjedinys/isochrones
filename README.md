@@ -39,22 +39,22 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   bez časové meze se stupnice přizpůsobí výřezu. Jedna čára na ulici (souběžné chodníky se skryjí,
   nebo nahradí osou ulice). Auto a kolo ukazují v malém měřítku jen hlavní silnice, celou síť
   od zoomu 12. Čáry kreslí WebGL2 (úseky jako instance, posun, přiblížení a přebarvení mění jen
-  uniformy: překreslení ~1 ms, i během posunu mapy); bez WebGL2 canvas 2D. Podklad je ortofoto ČÚZK
+  uniformy: překreslení ~1 ms, i během posunu mapy) - bez WebGL2 canvas 2D. Podklad je ortofoto ČÚZK
   s popisky ČÚZK (obce, části obcí, řeky, ulice od zoomu 16) vykreslenými přes ArcGIS `export` na celý výřez.
 - **Panel podle Google Map**: ikony způsobů s časem trasy, pole Odkud/Kam s prohozením,
-  „+ Přidat zastávku“, přepínač „Odjezd / Příjezd“ a u MHD tlačítko „Teď“ (výchozí) a čas z nativního
-  výběru (karusel hodin a minut) s dnem. U MHD výběr „pěšky / autem P+R /
-  kolo nechat / kolo do vlaku“. Okno odjezdů (10 min) a medián jsou pevné.
+  "+ Přidat zastávku", přepínač "Odjezd / Příjezd" a u MHD tlačítko "Teď" (výchozí) a čas z nativního
+  výběru (karusel hodin a minut) s dnem. U MHD výběr "pěšky / autem P+R /
+  kolo nechat / kolo do vlaku". Okno odjezdů (10 min) a medián jsou pevné.
 - **Místa v mapě** od zoomu 15: ikony podle skupiny (jídlo, obchody, zdraví, školy, kultura, ubytování,
   sport a parky, doprava, úřady), hustota podle zoomu a důležitosti, bez překrývání, od zoomu 17 s názvy.
   Najetí ukáže název (a čas, je-li v dosahu), klik vede trasu na místo.
 - **Špendlíky** ploché: výchozí bod modrý (u porovnání s písmenem), cíl trasy červený, zastávky oranžové
-  tečky; stejné značky jsou u polí v panelu. Kolečko načítání ve špendlíku = mapa neodpovídá jeho poloze:
-  počítá se (i stahují data), hledá se trasa, nebo se při tažení čeká na výsledek pro aktuální polohu;
-  roztočí se, když to trvá déle než 150 ms (pěšky se při tažení neukáže, u MHD ano).
+  tečky - stejné značky jsou u polí v panelu. Kolečko načítání ve špendlíku = mapa neodpovídá jeho poloze:
+  počítá se (i stahují data), hledá se trasa, nebo se při tažení čeká na výsledek pro aktuální polohu.
+  Roztočí se, když to trvá déle než 150 ms (pěšky se při tažení neukáže, u MHD ano).
 - **Hledání míst** v polích bodů: obchody, služby, turistické cíle, zastávky, ulice, obce a čtvrti z OSM
   (~310 tis., `izochrony/pois.py`, index ~3,3 MB se stáhne při prvním psaní). Bez diakritiky, podle
-  začátků slov, i podle druhu a zkratek („OC Stromovka“, „lékárna Vinohrady“); řazení podle shody,
+  začátků slov, i podle druhu a zkratek ("OC Stromovka", "lékárna Vinohrady") - řazení podle shody,
   důležitosti a vzdálenosti od středu mapy. Vybrané místo je v poli názvem.
 - **Klik na čáry dosahu** = trasa sem (kurzor nad nimi ukazuje), **klik jinam** = nový výchozí bod
   (stará trasa zmizí). Cíl i zastávky trasy jdou táhnout, trasa se přepočítává živě. Při tažení
@@ -63,17 +63,17 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   a spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví (pěšky s krokem ~5 ms se počítá každý
   pohyb, MHD s ~100 ms čeká). Další krok běží hned během kreslení předchozího. U MHD se při tažení počítá
   jen jeden odjezd, plně po puštění. Cíl
-  mimo dosah jde zadat do pole „Kam?“ (souřadnicemi, nebo klikem do pole a pak do mapy). Bod mimo cesty (les, voda) zůstává, kde je: k času se přičte chůze rovně k nejbližší síti a mapa k ní ukáže čárkovanou čáru obarvenou podle času jako síť (u trasy bíle, i u cíle).
-  × u výchozího bodu vyčistí mapu.
+  mimo dosah jde zadat do pole "Kam?" (souřadnicemi, nebo klikem do pole a pak do mapy). Bod mimo cesty (les, voda) zůstává, kde je: k času se přičte chůze rovně k nejbližší síti a mapa k ní ukáže čárkovanou čáru obarvenou podle času jako síť (u trasy bíle, i u cíle).
+  Křížek u výchozího bodu vyčistí mapu.
 - **Trasy**: auto, kolo a pěšky po ulicích, u MHD seznam až 5 spojů do hodiny (ostatní šedě
-  v mapě, klik vybere), u linek ikona tramvaje, metra, vlaku nebo autobusu. Mezizastávky (navigace A → B přes body), u „do bodu“ řetězené pozpátku.
-- **Směr „z bodu / do bodu“** platí pro celou mapu najednou a legenda ho uvádí.
-- **Víc bodů**: „+ Přidat bod“ v řadě s Odjezd/Příjezd (jiné místo nebo způsob). Body (záložky A, B, …)
-  jsou dole v panelu, nad nimi přepínač „V dosahu“: aspoň jednoho / všech najednou, takže přidání bodu nic
+  v mapě, klik vybere), u linek ikona tramvaje, metra, vlaku nebo autobusu. Mezizastávky (navigace A -> B přes body), u "do bodu" řetězené pozpátku.
+- **Směr "z bodu / do bodu"** platí pro celou mapu najednou a legenda ho uvádí.
+- **Víc bodů**: "+ Přidat bod" v řadě s Odjezd/Příjezd (jiné místo nebo způsob). Body (záložky A, B, ...)
+  jsou dole v panelu, nad nimi přepínač "V dosahu": aspoň jednoho / všech najednou, takže přidání bodu nic
   neposune.
 - **Sdílení**: adresa nese celý stav (výpočty, body, časy, trasu, výřez). Ikona sdílení ji zkopíruje,
   ⓘ ukáže zdroje dat.
-- **Rychlost**: engine ve dvou Web Workerech (porovnání A × B běží souběžně), data jen v okolí dosahu,
+- **Rychlost**: engine ve dvou Web Workerech (porovnání A x B běží souběžně), data jen v okolí dosahu,
   průběžný výsledek okolí, dokud se stahuje zbytek dat,
   trvalá mezipaměť dat (`sw.js`), živý přepočet při tažení značky. Čísla jsou v
   [engine/DOCS.md](engine/DOCS.md#výkon).
@@ -89,7 +89,7 @@ a nasadí (~15 min, z toho GitHub Pages ~15 s). Hotový web uloží do cache.
 Push, který mění jen aplikaci, engine, testy nebo dokumentaci (`web/`, `engine/`, `tests/`, `*.md`),
 jde rychlou cestou: hotový web z posledního plného sestavení, přepíše se v něm aplikace a engine
 (`export --app-only`), ověří se engine proti Python referenci a nasadí se (~1-2 min). Verze dat
-(`meta.built`) zůstane, prohlížeče tak data nestahují znovu. V repozitáři: *Settings → Pages →
+(`meta.built`) zůstane, prohlížeče tak data nestahují znovu. V repozitáři: *Settings -> Pages ->
 Source: GitHub Actions*.
 
 ## Jízdní řády pro celou ČR
@@ -113,7 +113,7 @@ převodu JrUtil, vlakové stanice z OSM.
 
 ## Omezení a další kroky
 
-Omezení enginu (auto bez dopravy, polohy zastávek, …) jsou v [engine/DOCS.md](engine/DOCS.md#omezení).
+Omezení enginu (auto bez dopravy, polohy zastávek, ...) jsou v [engine/DOCS.md](engine/DOCS.md#omezení).
 V aplikaci zatím chybí počet obyvatel v dosahu (GEOSTAT 2021, 1 km) a export ploch (GeoJSON umí jen
 Python část, `izochrony/polygons.py`). Popisky podkladu se načítají přímo z ČÚZK a při jeho výpadku
 chybí.

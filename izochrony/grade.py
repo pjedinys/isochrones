@@ -1,13 +1,13 @@
 """Sklon úseků z výškopisu a jeho vliv na rychlost chůze a jízdy na kole.
 
-Chůze: Toblerova funkce v = 6·exp(−3,5·|s + 0,05|) km/h normovaná na rovinnou rychlost
-profilu (nejrychlejší je mírný sestup −5 %, do kopce i prudce z kopce pomaleji).
+Chůze: Toblerova funkce v = 6*exp(-3,5*|s + 0,05|) km/h normovaná na rovinnou rychlost
+profilu (nejrychlejší je mírný sestup -5 %, do kopce i prudce z kopce pomaleji).
 
-Kolo: výkonový model – jezdec drží na rovině výkon odpovídající rychlosti profilu,
+Kolo: výkonový model - jezdec drží na rovině výkon odpovídající rychlosti profilu,
 do kopce přidá (nejméně CLIMB_W), z kopce nešlape a brzdí na rozumnou rychlost;
-na prudkém stoupání kolo tlačí (V_PUSH). Kolo vedené (≤ 5 km/h) = chodec.
+na prudkém stoupání kolo tlačí (V_PUSH). Kolo vedené (<= 5 km/h) = chodec.
 
-Šum výškopisu na krátkých úsecích tlumí vyhlazení výšek podél cesty (±SMOOTH_M);
+Šum výškopisu na krátkých úsecích tlumí vyhlazení výšek podél cesty (+-SMOOTH_M);
 mosty a tunely dostanou rovnoměrný sklon mezi koncovými body (DMR je terén pod mostem).
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ WAY_STEPS = 2   # schody: vlastní pevná rychlost
 
 @njit(cache=True)
 def smooth_ref_heights(h_node_of_ref, seglen, way_ptr, wflag, window):
-    """Výška pro každý odkaz cesty: klouzavý průměr v okně ±window metrů podél cesty;
+    """Výška pro každý odkaz cesty: klouzavý průměr v okně +-window metrů podél cesty;
     u mostů a tunelů lineárně mezi prvním a posledním uzlem. NaN zůstává NaN."""
     n = h_node_of_ref.shape[0]
     out = np.empty(n, np.float32)

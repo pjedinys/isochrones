@@ -1,15 +1,15 @@
 """Jádro sítě (overlay) pro načítání po úrovních detailu.
 
 Jádro tvoří uzly na hranici dlaždic a uzly hlavních silnic (třída <= `level`, osm_graph.CLASS_BITS).
-Hrany jádra: hrany přes hranici dlaždice a "zkratky" – nejkratší cesty uvnitř jedné dlaždice mezi
+Hrany jádra: hrany přes hranici dlaždice a "zkratky" - nejkratší cesty uvnitř jedné dlaždice mezi
 uzly jádra přes ostatní uzly (vedlejší ulice). Časy do uzlů jádra jsou proto přesně stejné jako
 v plné síti: každá cesta se dá rozdělit v uzlech jádra na úseky uvnitř dlaždice a přechody
 hranice. Uvnitř dlaždice pak stačí Dijkstra z uzlů jádra s jejich časy (cesta do vnitřního uzlu
 vstupuje do dlaždice hraničním uzlem).
 
 Zkratka, kterou nahradí jiná cesta jádrem stejně dlouhá nebo kratší (aspoň dvě hrany), se
-vynechá; při kladných vahách to vzdálenosti nezmění (svědecká cesta má lehčí hrany, indukcí).
-Hrana jádra, která je přímo hranou sítě (jeden krok), nese třídu silnice – podle ní se kreslí
+vynechá - při kladných vahách to vzdálenosti nezmění (svědecká cesta má lehčí hrany, indukcí).
+Hrana jádra, která je přímo hranou sítě (jeden krok), nese třídu silnice - podle ní se kreslí
 hlavní silnice v malém měřítku.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from numba import njit
 
 @njit(cache=True)
 def _shortcuts(indptr, indices, weights, eflag, core, tile, n):
-    """Pro každý uzel jádra Dijkstra uvnitř jeho dlaždice přes nejádrové uzly; vrací hrany jádra
+    """Pro každý uzel jádra Dijkstra uvnitř jeho dlaždice přes nejádrové uzly - vrací hrany jádra
     (zdroj, cíl, čas, příznaky přímé hrany nebo 0 u zkratky)."""
     dist = np.full(n, np.inf)
     hop1 = np.zeros(n, np.int64)   # index přímé hrany z c (+1), 0 = cesta přes víc hran

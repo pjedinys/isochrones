@@ -2,7 +2,7 @@
 
 Docházka i odchod od zastávky se počítají po pěší síti (ne vzdušnou čarou).
 Pro okno odjezdů se počítá každá minuta (range RAPTOR, `departure_times`) a v každém
-uzlu se vezme zvolený percentil (výchozí medián) – izochrona tak nezávisí na tom,
+uzlu se vezme zvolený percentil (výchozí medián) - izochrona tak nezávisí na tom,
 jestli jste zrovna chytili spoj.
 """
 from __future__ import annotations
@@ -176,7 +176,7 @@ def run_rraptor(tt: Timetable, links: TransitLinks, deps, budget: int, access_st
 def transit_times(walk: Graph, links: TransitLinks, tt: Timetable, src_nodes, src_times,
                   dep_s: int, budget_s: int, window_s: int = 600,
                   percentile: float = 50.0, max_rounds: int = 5, extra_access=None):
-    """Časy (s) v uzlech pěší sítě pro MHD + chůzi; percentil přes odjezdy v okně (po minutě).
+    """Časy (s) v uzlech pěší sítě pro MHD + chůzi - percentil přes odjezdy v okně (po minutě).
 
     Odchod od zastávek se tu počítá pro každý odjezd zvlášť (reference pro testy);
     prohlížeč dělá totéž jedním průchodem s vektorovými štítky (web/worker.js).
@@ -211,7 +211,7 @@ def transit_times(walk: Graph, links: TransitLinks, tt: Timetable, src_nodes, sr
     stack.sort(axis=1)
     out = np.full(walk.n, np.inf)
     out[nodes] = stack[:, k]
-    # časy na zastávky (týž percentil, vozidlem nebo pěšky) – pro kreslení linek
+    # časy na zastávky (týž percentil, vozidlem nebo pěšky) - pro kreslení linek
     acc_full = np.full(tt.n_stops, np.inf)
     acc_full[acc_stops] = acc_times
     st = np.minimum(np.where(rel < INF32, rel.astype(np.float64), np.inf), acc_full[None, :]).T

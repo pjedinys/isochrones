@@ -1,7 +1,7 @@
 """Cesty, regiony a rychlostní profily.
 
 Všechny rychlosti jsou v km/h, časy v sekundách, vzdálenosti v metrech.
-Uzly a časová mřížka jsou v EPSG:3857 (sedí na dlaždice mapy); délky a plochy se
+Uzly a časová mřížka jsou v EPSG:3857 (sedí na dlaždice mapy) - délky a plochy se
 měří v EPSG:3035 (ETRS89-LAEA, plochojevný) nebo s měřítkem Mercatoru 1/cos(φ).
 """
 from __future__ import annotations
@@ -23,19 +23,19 @@ OSM_URL = OSM_URLS[0]
 OSM_PBF = RAW / "czech-republic-latest.osm.pbf"
 PID_GTFS_URL = "https://data.pid.cz/PID_GTFS.zip"
 PID_GTFS_ZIP = RAW / "PID_GTFS.zip"
-# IDS JMK (Brno a Jihomoravský kraj) – oficiální GTFS KORDIS JMK; městskou dopravu Brna CIS JŘ nemá
+# IDS JMK (Brno a Jihomoravský kraj) - oficiální GTFS KORDIS JMK - městskou dopravu Brna CIS JŘ nemá
 IDSJMK_GTFS_URL = "https://kordis-jmk.cz/gtfs/gtfs.zip"
 IDSJMK_GTFS_ZIP = RAW / "IDSJMK_GTFS.zip"
-# celostátní jízdní řády (CIS JŘ -> GTFS, izochrony/cisjr.py); když existují, sloučí se s PID
+# celostátní jízdní řády (CIS JŘ -> GTFS, izochrony/cisjr.py) - když existují, sloučí se s PID
 CISJR_GTFS_ZIP = RAW / "CISJR_GTFS.zip"
 
 METRIC_CRS = "EPSG:3035"   # délky a plochy
 GRAPH_CRS = "EPSG:3857"    # souřadnice uzlů a časové mřížky (= dlaždice webové mapy)
-# kontrakce: nejdelší řetězec bez uzlu (m) – hustota bodů pro přichycení a rastr
+# kontrakce: nejdelší řetězec bez uzlu (m) - hustota bodů pro přichycení a rastr
 MAX_CHAIN_M = {"walk": 100.0, "bike": 100.0, "car": 250.0}
 SNAP_GRID_M = 1000.0       # buňka prostorového indexu (jednotky EPSG:3857)
 
-# bbox = (min_lon, min_lat, max_lon, max_lat); None = celý soubor
+# bbox = (min_lon, min_lat, max_lon, max_lat) - None = celý soubor
 REGIONS: dict[str, dict] = {
     "cz": {
         "label": "Celá ČR",
@@ -85,8 +85,8 @@ CAR_DEFAULT_MAXSPEED = {
     "living_street": 20, "service": 20, "road": 40,
 }
 CAR_NO_SNAP = {"motorway", "motorway_link", "trunk", "trunk_link"}
-# průměrná zpomalení oproti povolené rychlosti (křižovatky, provoz) – bez dat
-# o skutečné dopravě je to heuristika; ladit podle referenčních jízd
+# průměrná zpomalení oproti povolené rychlosti (křižovatky, provoz) - bez dat
+# o skutečné dopravě je to heuristika - ladit podle referenčních jízd
 CAR_SPEED_FACTOR = ((50, 0.60), (90, 0.75), (999, 0.88))
 CAR_SIGNAL_DELAY_S = 12.0
 MAXSPEED_ZONES = {

@@ -4,7 +4,7 @@
   gtfs              předzpracuje GTFS PID (po každém stažení nového feedu)
   build --region R  postaví grafy (cz = celá ČR, praha = malý region pro vývoj)
   export            vyrobí statickou stránku do site/ (dlaždice grafů, jízdní řády po dnech)
-  serve             statický server nad site/ – totéž, co pak běží na GitHub Pages
+  serve             statický server nad site/ - totéž, co pak běží na GitHub Pages
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from . import config as C
 
 
 def _prefer_ipv4():
-    """Stroje GitHub Actions nemají IPv6; když server vrací i AAAA záznamy, zkusit IPv4 první."""
+    """Stroje GitHub Actions nemají IPv6 - když server vrací i AAAA záznamy, zkusit IPv4 první."""
     import socket
     orig = socket.getaddrinfo
 
@@ -31,7 +31,7 @@ def _prefer_ipv4():
 
 
 def _fetch(url: str, path, attempts: int = 4) -> None:
-    """Stažení s opakováním (prodleva 10, 30, 60 s) a kontrolou délky; zapisuje přes .part."""
+    """Stažení s opakováním (prodleva 10, 30, 60 s) a kontrolou délky - zapisuje přes .part."""
     import time
     tmp = path.with_suffix(path.suffix + ".part")
     for i in range(attempts):
@@ -70,7 +70,7 @@ def download(force: bool = False, what: str = "all"):
             except OSError as e:
                 if n == len(urls) - 1:
                     raise
-                print(f"  {e} – zkouším zrcadlo", flush=True)
+                print(f"  {e} - zkouším zrcadlo", flush=True)
         print(f"  -> {path} ({path.stat().st_size / 1e6:.0f} MB)")
 
 
@@ -80,7 +80,7 @@ def serve(port: int, root):
                           ".js": "text/javascript", ".json": "application/json", ".gz": "application/gzip"}
 
         def end_headers(self):
-            # vývoj: vždy čerstvá aplikace a engine; data se smí cachovat jako na Pages
+            # vývoj: vždy čerstvá aplikace a engine - data se smí cachovat jako na Pages
             if not self.path.startswith("/data/"):
                 self.send_header("Cache-Control", "no-cache")
             super().end_headers()
@@ -125,7 +125,7 @@ def main(argv=None):
         prepare()
         merged = C.GTFS_DIR / MERGED_FEED
         if C.CISJR_GTFS_ZIP.exists():
-            # regionální feedy bez vlaků; jejich linky se z CIS JŘ vynechají (bez duplicit)
+            # regionální feedy bez vlaků - jejich linky se z CIS JŘ vynechají (bez duplicit)
             regional = {"pid": C.PID_GTFS_ZIP, "idsjmk": C.IDSJMK_GTFS_ZIP}
             parts, systems = [], []
             for name, zp in regional.items():
@@ -137,7 +137,7 @@ def main(argv=None):
             try:
                 merge(parts + ["cisjr"])
             except RuntimeError as e:   # např. příliš starý převod bez společných dní s PID
-                print(f"VAROVÁNÍ: {e} – MHD jen PID", flush=True)
+                print(f"VAROVÁNÍ: {e} - MHD jen PID", flush=True)
                 if merged.exists():
                     _sh.rmtree(merged)
         elif merged.exists():

@@ -53,7 +53,7 @@ def _access_links(region: str, mode: str):
 
 
 def _graph_ready(path) -> bool:
-    """Graf v aktuálním formátu (s prostorovým indexem); rozepsaný nebo starý soubor ne."""
+    """Graf v aktuálním formátu (s prostorovým indexem) - rozepsaný nebo starý soubor ne."""
     try:
         with np.load(path) as z:
             return "gi_ptr" in z.files
@@ -99,7 +99,7 @@ def compute(region: str, mode: str, lat: float, lon: float, minutes: float,
         raise ValueError(f"Neznámý mód {mode}")
     minutes = float(minutes)
     if not (0 < minutes <= MAX_MINUTES[mode]):
-        raise ValueError(f"Čas musí být 1–{MAX_MINUTES[mode]} min.")
+        raise ValueError(f"Čas musí být 1-{MAX_MINUTES[mode]} min.")
     budget = int(round(minutes * 60))
     dep_key = departure.isoformat(timespec="minutes") if (mode == "transit" and departure) else None
     key = (region, mode, round(lat, 6), round(lon, 6), budget, dep_key,
@@ -121,11 +121,11 @@ def compute(region: str, mode: str, lat: float, lon: float, minutes: float,
         feed = load_feed()
         lo, hi = feed.valid_range()
         if not (lo <= departure.date() <= hi):
-            raise ValueError(f"Jízdní řády PID platí {lo:%d.%m.%Y}–{hi:%d.%m.%Y}.")
+            raise ValueError(f"Jízdní řády PID platí {lo:%d.%m.%Y}-{hi:%d.%m.%Y}.")
         tt = timetable(departure.date())
         dep_s = departure.hour * 3600 + departure.minute * 60
         extra = None
-        if access != "walk":   # kolo/auto k zastávce; přímý dosah kolem/autem je v meta["direct"]
+        if access != "walk":   # kolo/auto k zastávce - přímý dosah kolem/autem je v meta["direct"]
             g2 = graph(region, access)
             n2, t2, _ = g2.origin_sources(lon, lat)
             dist2, vis2 = g2.run(n2, t2, budget)
@@ -217,7 +217,7 @@ def lines_payload(job: Job) -> bytes:
     'ISO2' | uint32 délka hlavičky | JSON hlavička | pole (zarovnaná na 4 B) v pořadí z hlavičky.
     Uzly: nejdřív dosažené (vzestupně podle id = Z-křivka), za nimi vzdálené konce úseků
     dosažených jen zčásti. Souřadnice v celých jednotkách EPSG:3857 relativně k výchozímu
-    bodu jako int16 rozdíly; časy uint16 s (65535 = nedosaženo). Úseky po uzlech:
+    bodu jako int16 rozdíly - časy uint16 s (65535 = nedosaženo). Úseky po uzlech:
     nc = počet úseků uzlu, eb = index cílového uzlu, pw = čas hrany jen u úseků do
     nedosaženého uzlu (jinde se zlomek dopočítá z časů obou konců).
     """
@@ -260,7 +260,7 @@ def lines_payload(job: Job) -> bytes:
 
 
 def lines_payload_gzip(job: Job) -> bytes:
-    """Zkomprimovaný balík (jednou na výpočet; úroveň 1 – rychlá, poměr skoro jako 6)."""
+    """Zkomprimovaný balík (jednou na výpočet - úroveň 1 - rychlá, poměr skoro jako 6)."""
     if job._payload_gz is None:
         job._payload_gz = gzip.compress(lines_payload(job), compresslevel=1, mtime=0)
     return job._payload_gz

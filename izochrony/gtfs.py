@@ -30,7 +30,7 @@ def _hms(s: pd.Series) -> np.ndarray:
 
 
 def base_route_type(t) -> np.ndarray:
-    """Rozšířené typy GTFS (100–1499) na základní: 800 trolejbus -> 11, 900 tram -> 0 ap."""
+    """Rozšířené typy GTFS (100-1499) na základní: 800 trolejbus -> 11, 900 tram -> 0 ap."""
     t = np.asarray(pd.to_numeric(t, errors="coerce"), float)
     out = t.copy()
     for lo, hi, base in ((100, 200, 2), (200, 300, 3), (400, 500, 1), (700, 800, 3), (800, 900, 11),
@@ -132,14 +132,14 @@ def prepare(zip_path: Path = C.PID_GTFS_ZIP, feed: str = "pid", route_filter=Non
         feed_end=np.int32(feed_info["feed_end_date"].iloc[0]),
     )
     print(f"GTFS {feed}: {len(stops):,} zastávek, {len(trips):,} spojů, {len(st_trip):,} zastavení, "
-          f"platnost {feed_info['feed_start_date'].iloc[0]}–{feed_info['feed_end_date'].iloc[0]}")
+          f"platnost {feed_info['feed_start_date'].iloc[0]}-{feed_info['feed_end_date'].iloc[0]}")
     return out / "feed.npz"
 
 
 MERGED_FEED = "cz"
 
 # Sloučení PID + CIS JŘ bez duplicit: linky integrované do PID (kód systému 30001 v cis_ids)
-# bere PID ze svých dat; vlaky naopak z CIS JŘ (celostátně, i odřeknutí), PID vlaky se vynechají.
+# bere PID ze svých dat - vlaky naopak z CIS JŘ (celostátně, i odřeknutí), PID vlaky se vynechají.
 PID_SYSTEM_ID = "30001"
 
 
@@ -161,7 +161,7 @@ cis_without_pid = cis_without([PID_SYSTEM_ID])
 
 
 def without_rail(routes):
-    """Vlaky bereme z CIS JŘ (celostátně, i odřeknutí) – z regionálních feedů je vynechat."""
+    """Vlaky bereme z CIS JŘ (celostátně, i odřeknutí) - z regionálních feedů je vynechat."""
     return routes["route_type"].astype(int) != 2
 
 
@@ -212,7 +212,7 @@ def merge(feeds: list[str], out_feed: str = MERGED_FEED) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(d / "feed.npz", **merged)
     print(f"GTFS {out_feed} = {' + '.join(feeds)}: {n_stops:,} zastávek, {n_trips:,} spojů, {n_st:,} zastavení, "
-          f"platnost {int(merged['feed_start'])}–{int(merged['feed_end'])}")
+          f"platnost {int(merged['feed_start'])}-{int(merged['feed_end'])}")
     return d / "feed.npz"
 
 

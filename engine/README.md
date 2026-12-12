@@ -1,14 +1,14 @@
 # Izochrony - engine
 
 Výpočetní jádro pro dostupnost v ČR: **izochrony** (kam se z bodu dostanete za daný čas, i obráceně
-„odkud se do bodu dostanete“), **trasy** a **navigace přes zastávky** pěšky, na kole, autem a MHD.
+"odkud se do bodu dostanete"), **trasy** a **navigace přes zastávky** pěšky, na kole, autem a MHD.
 Čistý JavaScript bez závislostí, běží v prohlížeči (Web Worker) i v Node 18+, nad statickými daty,
 která stačí vystavit na libovolném webovém hostingu. Server ani databáze nejsou potřeba.
 
 - **Pěšky a na kole** se sklonem terénu (ČÚZK DMR 5G), **autem** s jednosměrkami a zákazy odbočení.
 - **MHD pro celou ČR** (CIS JŘ + PID + IDS JMK): range RAPTOR přes všechny odjezdy v okně, medián
   (nebo jiný percentil) času. Na zastávku i pěšky, autem (P+R), na kole (B+R), nebo s kolem ve vlaku.
-- **Z bodu i do bodu**: „do bodu“ s příjezdem do zadaného času, tedy např. odkud se do práce dostanu do 8:00.
+- **Z bodu i do bodu**: "do bodu" s příjezdem do zadaného času, tedy např. odkud se do práce dostanu do 8:00.
 - **Trasy**: nejkratší cesta po ulicích, u MHD až 5 různých spojů do hodiny (linky, zastávky, časy).
 - **Spojení výpočtů**: místa dosažitelná aspoň jedním z výpočtů, nebo všemi zároveň.
 - **Přesnost**: výsledky se v testech porovnávají s referenční implementací v Pythonu.
@@ -25,7 +25,7 @@ která stačí vystavit na libovolném webovém hostingu. Server ani databáze n
 | `client.js` | API pro hlavní vlákno stránky (`IsochroneEngine`, Promise) nad `worker.js` |
 | `DOCS.md` | úplná dokumentace: dotazy, výsledky, data, algoritmy, výkon |
 
-Data vyrábí Python balíček `izochrony/` v kořeni repozitáře (`python -m izochrony …`, viz níže).
+Data vyrábí Python balíček `izochrony/` v kořeni repozitáře (`python -m izochrony ...`, viz níže).
 
 ## Rychlý start - prohlížeč
 

@@ -92,7 +92,7 @@ def bike(tags: dict) -> tuple[float, float]:
     elif hw == "steps":
         return (C.BIKE_CARRY_KMH, C.BIKE_CARRY_KMH) if can_walk else (0.0, 0.0)
     elif hw in ("footway", "pedestrian", "platform", "corridor"):
-        # v ČR se po chodníku nejezdí, pokud to značka nepovolí – kolo se vede
+        # v ČR se po chodníku nejezdí, pokud to značka nepovolí - kolo se vede
         if allowed is True:
             kmh = 12.0 if hw == "pedestrian" else 14.0
         elif can_walk:
@@ -161,7 +161,7 @@ def car(tags: dict) -> tuple[float, float]:
 
 PROFILES = {"walk": walk, "bike": bike, "car": car}
 
-# tagy, které profily čtou – jen ty se z OSM kopírují do Pythonu
+# tagy, které profily čtou - jen ty se z OSM kopírují do Pythonu
 TAG_KEYS = (
     "highway", "access", "foot", "bicycle", "vehicle", "motor_vehicle", "motorcar",
     "oneway", "oneway:bicycle", "oneway:foot", "junction", "maxspeed",

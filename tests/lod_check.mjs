@@ -13,7 +13,7 @@ for (const q of queries) {
   const coarse = await E.compute({ ...q, view: null });
   const full = await E.compute({ ...q, view: "all" });
   const key = (r, i) => Math.round(r.a.nx[i] + r.origin[0]) + "," + Math.round(r.a.ny[i] + r.origin[1]);
-  // souřadnice -> čas; místa s víc uzly (most nad silnicí) se vynechají
+  // souřadnice -> čas - místa s víc uzly (most nad silnicí) se vynechají
   const tf = new Map(), dup = new Set();
   for (let i = 0; i < full.a.nt.length; i++) {
     if (full.a.nt[i] === 65535) continue;

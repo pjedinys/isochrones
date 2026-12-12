@@ -37,9 +37,9 @@ WAY_SIDEWALK = 4   # footway=sidewalk: na mapě skrýt, když vedle vede pochoz�
 WAY_CROSSING = 8   # footway=crossing (přechod)
 WAY_FOOTWAY = 16   # highway=footway bez footway=* (často neoznačený chodník podél ulice)
 
-# Příznaky hran (eflag, uint8): bit 0 = chodník podél silnice; bity 1..5 = třída silnice tak, že
+# Příznaky hran (eflag, uint8): bit 0 = chodník podél silnice - bity 1..5 = třída silnice tak, že
 # bit k znamená "aspoň tak důležitá jako úroveň k" (1 dálnice/silnice pro motorová vozidla,
-# 2 silnice I. tř., 3 II. tř., 4 III. tř., 5 místní a obytné ulice; ostatní žádný); bit 6 = přechod,
+# 2 silnice I. tř., 3 II. tř., 4 III. tř., 5 místní a obytné ulice - ostatní žádný) - bit 6 = přechod,
 # bit 7 = pěšina highway=footway bez upřesnění (jen pro kreslení). Kontrakce řetězců
 # skládá příznaky bitovým AND -> řetězec dostane nejméně důležitou třídu (bez děr v hlavních silnicích
 # to nevadí: třída se mění v křižovatkách, které se nekontrahují).
@@ -151,7 +151,7 @@ def morton_order(x, y):
 
 
 def _seg_lengths(u, v, x7, y7, chunk=2_000_000):
-    """Délky úseků (m, float32) po blocích – plný haversine by na celé ČR zabral GB."""
+    """Délky úseků (m, float32) po blocích - plný haversine by na celé ČR zabral GB."""
     out = np.empty(len(u), np.float32)
     for i in range(0, len(u), chunk):
         a, b = u[i:i + chunk], v[i:i + chunk]
@@ -161,7 +161,7 @@ def _seg_lengths(u, v, x7, y7, chunk=2_000_000):
 
 def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=None, wflag=None, wclass=None,
                restr=None):
-    """inv: index unikátního uzlu pro každý odkaz cesty; x7/y7: souřadnice uzlů v 1e-7°."""
+    """inv: index unikátního uzlu pro každý odkaz cesty - x7/y7: souřadnice uzlů v 1e-7°."""
     n = len(x7)
     way_of = np.repeat(np.arange(len(way_ptr) - 1, dtype=np.int32), np.diff(way_ptr))
     allowed = (fwd > 0) | (bwd > 0)
@@ -178,7 +178,7 @@ def build_mode(mode, inv, x7, y7, way_ptr, fwd, bwd, way_no_snap, is_sig, h_ref=
     f = fwd[w_of]
     b = bwd[w_of]
     if h_ref is not None and mode in ("walk", "bike"):
-        # sklon z vyhlazených výšek; stoupání ve směru cesty kladné
+        # sklon z vyhlazených výšek - stoupání ve směru cesty kladné
         slope = (h_ref[seg + 1] - h_ref[seg]) / np.maximum(length, 1.0)
         f, b = apply_grade(mode, f, b, slope, wflag[w_of])
         up = np.nan_to_num(slope) > 0.03
@@ -318,7 +318,7 @@ def grid_index(x, y, snap, cell=C.SNAP_GRID_M):
 
 
 def _restriction_indices(restr, uniq, way_ids):
-    """OSM id -> indexy uzlů (uniq je seřazené) a cest; zákazy mimo načtené cesty se vynechají."""
+    """OSM id -> indexy uzlů (uniq je seřazené) a cest - zákazy mimo načtené cesty se vynechají."""
     if not restr:
         return None
     wo = np.argsort(way_ids, kind="stable")
@@ -338,7 +338,7 @@ def _restriction_indices(restr, uniq, way_ids):
 
 
 def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
-    """Postaví grafy; víc módů = každý v samostatném procesu (paměť se mezi nimi vrátí)."""
+    """Postaví grafy - víc módů = každý v samostatném procesu (paměť se mezi nimi vrátí)."""
     reg = C.REGIONS[region]
     modes = list(modes or reg["modes"])
     if separate and len(modes) > 1:
@@ -373,7 +373,7 @@ def build(region: str, modes=None, pbf=C.OSM_PBF, separate: bool = True):
             del h_node, seglen
             gc.collect()
         else:
-            print("  VAROVÁNÍ: chybí výškopis (python -m izochrony.dem) – chůze a kolo bez sklonu", flush=True)
+            print("  VAROVÁNÍ: chybí výškopis (python -m izochrony.dem) - chůze a kolo bez sklonu", flush=True)
     for mode in modes:
         t0 = time.time()
         g = build_mode(mode, inv, x7, y7, way_ptr, *speeds[mode], no_snap, is_sig, h_ref, wflag, wclass,

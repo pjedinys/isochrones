@@ -1,5 +1,5 @@
-"""Trasy (web/worker.js v Node): čas trasy = čas izochrony v cíli (i „do bodu“); trasa MHD má jízdy
-po sobě a varianty spojů jsou různé, seřazené a v čase; cíl mimo izochronu a navigace do bodu."""
+"""Trasy (web/worker.js v Node): čas trasy = čas izochrony v cíli (i "do bodu") - trasa MHD má jízdy
+po sobě a varianty spojů jsou různé, seřazené a v čase - cíl mimo izochronu a navigace do bodu."""
 import json
 import shutil
 import subprocess
@@ -28,7 +28,7 @@ def test_routes():
                {"lat": PRAHA[0], "lon": PRAHA[1], **mhd, "to": ZLICIN, "arrive": True},
                # cíl daleko za izochronou (30 min) -> samostatné hledání, varianty zůstanou
                {"lat": PRAHA[0], "lon": PRAHA[1], **mhd, "minutes": 30, "to": [49.1951, 16.6068]},
-               # navigace do bodu (další úsek trasy „do bodu“): z cíle do q.from s příjezdem v depS
+               # navigace do bodu (další úsek trasy "do bodu"): z cíle do q.from s příjezdem v depS
                {"lat": PRAHA[0], "lon": PRAHA[1], **mhd, "nav": True, "arrive": True, "from": ZLICIN,
                 "to": [50.1036, 14.4511]}]
     res = subprocess.run(["node", str(C.ROOT / "tests" / "route_check.mjs"), str(SITE), json.dumps(queries)],

@@ -1,7 +1,7 @@
 """Načtení grafu, přichycení bodu k síti a omezený multi-source Dijkstra (numba).
 
 Souřadnice uzlů jsou v EPSG:3857. Vzdálenost na zemi = vzdálenost v Mercatoru * cos(φ);
-v rámci jednoho dotazu se bere měřítko v zeměpisné šířce výchozího bodu (ČR: ±3 %
+v rámci jednoho dotazu se bere měřítko v zeměpisné šířce výchozího bodu (ČR: +-3 %
 na 300 km, pro šíření mimo síť do 300 m zanedbatelné).
 """
 from __future__ import annotations
@@ -48,7 +48,7 @@ def merc_scale(lat_deg) -> float:
 def dijkstra(indptr, indices, weights, src_nodes, src_times, limit, dist):
     """Omezený Dijkstra z více zdrojů s počátečními časy.
 
-    `dist` musí přijít vyplněné +inf; vrací pole navštívených uzlů (pro rychlý reset).
+    `dist` musí přijít vyplněné +inf - vrací pole navštívených uzlů (pro rychlý reset).
     """
     heap = [(0.0, np.int64(0))]
     heap.pop()
@@ -126,7 +126,7 @@ class Graph:
     def load(cls, region: str, mode: str) -> "Graph":
         z = np.load(C.GRAPH_DIR / region / f"{mode}.npz")
         if "gi_ptr" not in z.files:
-            raise RuntimeError(f"Graf {region}/{mode} je ve starém formátu – postavte ho znovu "
+            raise RuntimeError(f"Graf {region}/{mode} je ve starém formátu - postavte ho znovu "
                                f"(python -m izochrony build --region {region}).")
         gi = (float(z["gi_x0"]), float(z["gi_y0"]), float(z["gi_cell"]), int(z["gi_nx"]), int(z["gi_ny"]),
               z["gi_ptr"], z["gi_nodes"])
@@ -145,7 +145,7 @@ class Graph:
         return self._extent
 
     def nearest(self, lon, lat, k=1, max_dist=np.inf):
-        """Nejbližší přichytitelné uzly k bodům WGS84; vzdálenosti v metrech na zemi."""
+        """Nejbližší přichytitelné uzly k bodům WGS84 - vzdálenosti v metrech na zemi."""
         lon = np.atleast_1d(np.asarray(lon, float))
         lat = np.atleast_1d(np.asarray(lat, float))
         qx, qy = to_merc(lon, lat)

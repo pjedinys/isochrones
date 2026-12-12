@@ -4,7 +4,7 @@ OSM mapuje ulici často jako vozovku + samostatně zakreslené chodníky (footwa
 routing jsou potřeba všechny, na mapě ale ruší. Skrývá se jen chodník, a jen tam, kde vedle něj
 vede pochozí úsek, který chodníkem není (vozovka, pěšina): souběžně (odchylka směru < MAX_ANGLE)
 do vzdálenosti MAX_DIST a dohromady pokrývá aspoň MIN_OVERLAP jeho délky. Ostatní čáry se nikdy
-neskrývají – proto se nemohou střídavě "přerušovat". Kde je vozovka pro pěší zakázaná
+neskrývají - proto se nemohou střídavě "přerušovat". Kde je vozovka pro pěší zakázaná
 (rychlostní silnice), chodníky zůstanou. Výpočet dostupnosti se nemění.
 """
 from __future__ import annotations
@@ -112,7 +112,7 @@ PAIR_OVERLAP = 0.6
 @njit(cache=True)
 def _pairs(ax, ay, bx, by, cand, other, cell_of, cells_sorted, cell_start, cell_edges, dmin, dmax, cos_max, min_ov):
     """Chodník e (cand): když vedle něj do dmax vede souběžně jiná pochozí hrana (vozovka) a pokrývá
-    aspoň min_ov jeho délky, skryje se (ulici kreslí vozovka; road). Jinak když má na jedné straně
+    aspoň min_ov jeho délky, skryje se (ulici kreslí vozovka - road). Jinak když má na jedné straně
     souběžné chodníky ve vzdálenosti dmin..dmax (pokrytí min_ov) a mezi nimi žádnou jinou pochozí
     hranu -> pár (osa ulice). Vrací: road, paired, side (+1 protějšek vlevo, -1 vpravo), střední
     vzdálenost, nejbližší uzel protějšku ke každému konci (index hrany a konec 0/1)."""
@@ -215,10 +215,10 @@ def _pairs(ax, ay, bx, by, cand, other, cell_of, cells_sorted, cell_start, cell_
 
 
 def sidewalk_midlines(indptr, indices, weights, x, y, scale, sidewalk, hidden, walk_kmh, detour):
-    """Chodník u široké ulice (pochozí vozovka do 28 m) se skryje; dvojice chodníků po stranách
+    """Chodník u široké ulice (pochozí vozovka do 28 m) se skryje - dvojice chodníků po stranách
     jedné ulice bez pochozí vozovky mezi nimi se skryje a kreslí se úsek osy ulice. Vrací (hide po orientovaných hranách, úseky osy): úsek = souřadnice
-    obou konců a ke každému konci dva zdroje času (uzel, přirážka v s) – blízký konec chodníku
-    na každé straně; čas konce = nejmenší z nich. Výpočet dostupnosti se nemění."""
+    obou konců a ke každému konci dva zdroje času (uzel, přirážka v s) - blízký konec chodníku
+    na každé straně - čas konce = nejmenší z nich. Výpočet dostupnosti se nemění."""
     n = len(indptr) - 1
     src = np.repeat(np.arange(n, dtype=np.int64), np.diff(indptr))
     dst = indices.astype(np.int64)

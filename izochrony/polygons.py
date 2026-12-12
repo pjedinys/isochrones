@@ -1,6 +1,6 @@
-"""Časy v uzlech sítě -> polygony izochron (export ploch; mapa kreslí čáry).
+"""Časy v uzlech sítě -> polygony izochron (export ploch - mapa kreslí čáry).
 
-Souřadnice jsou v EPSG:3857; `scale` = jednotek Mercatoru na 1 m na zemi (1/cos φ).
+Souřadnice jsou v EPSG:3857 - `scale` = jednotek Mercatoru na 1 m na zemi (1/cos φ).
 
 1. Každá dosažená hrana se projde po krocích ~ velikost buňky a čas v každém bodě
    (čas výchozího uzlu + poměrná část času hrany) se zapíše do rastru jako minimum.
@@ -75,7 +75,7 @@ def _splat(grid, x0, y0, cell, step, indptr, indices, weights, x, y, dist, nodes
 
 @njit(cache=True, nogil=True)
 def _spread(grid, out, r, kernel, t_max):
-    """out = min přes okolí (grid + kernel); kernel je (2r+1)^2, mimo kruh +inf."""
+    """out = min přes okolí (grid + kernel) - kernel je (2r+1)^2, mimo kruh +inf."""
     ny, nx = grid.shape
     for iy in range(ny):
         for ix in range(nx):
@@ -97,7 +97,7 @@ def _spread(grid, out, r, kernel, t_max):
 
 def time_raster(g: Graph, dist, visited, t_max, origin_xy, cell, radius, mask_nodes=None,
                 max_cells=3_000_000, origin_t=0.0, scale=1.0):
-    """Rastr časů (s) včetně šíření mimo síť; vrací (gx, gy, grid, cell)."""
+    """Rastr časů (s) včetně šíření mimo síť - vrací (gx, gy, grid, cell)."""
     use_mask = mask_nodes is not None
     mask = mask_nodes if use_mask else np.zeros(1, np.bool_)
     nodes = np.asarray(visited, np.int64)
@@ -136,13 +136,13 @@ def time_raster(g: Graph, dist, visited, t_max, origin_xy, cell, radius, mask_no
 
 def contour_polygons(gx, gy, grid, levels_s, cell, bands=False):
     """Polygony pro každou úroveň v metrických souřadnicích: kumulativní (0..T),
-    nebo s bands=True pásma (T_předchozí..T) – ta se nepřekrývají."""
+    nebo s bands=True pásma (T_předchozí..T) - ta se nepřekrývají."""
     gen = contourpy.contour_generator(gx, gy, grid, fill_type=contourpy.FillType.OuterOffset,
                                       name="serial")
     raw = []  # (index úrovně, Polygon)
     prev = -1.0
     for li, t in enumerate(levels_s):
-        # částečně projeté hrany končí přesně na t_max; izolinie přesně v té hodnotě
+        # částečně projeté hrany končí přesně na t_max - izolinie přesně v té hodnotě
         # dává degenerované (samodotykové) prstence -> o 0,25 s níž
         upper = float(t) - 0.25
         pts_list, offs_list = gen.filled(prev if bands else -1.0, upper)
@@ -152,7 +152,7 @@ def contour_polygons(gx, gy, grid, levels_s, cell, bands=False):
             if len(rings[0]) < 4 or abs(_ring_area(rings[0])) < (2 * cell) ** 2:
                 continue
             if bands:
-                # díra v pásmu = bližší pásmo; zahodit ji by pásma překrylo
+                # díra v pásmu = bližší pásmo - zahodit ji by pásma překrylo
                 holes = [r for r in rings[1:] if len(r) >= 4]
             else:
                 holes = [r for r in rings[1:] if len(r) >= 4 and abs(_ring_area(r)) > (3 * cell) ** 2]
@@ -162,8 +162,8 @@ def contour_polygons(gx, gy, grid, levels_s, cell, bands=False):
     lvl = np.array([li for li, _ in raw])
     arr = np.array([p for _, p in raw], dtype=object)
     # Surový výstup contourpy je validní. Zjednodušení po prstencích (Douglas-Peucker)
-    # ale kříží blízké hranice – obrys pásma a jeho díru: u auta na 2 h po ČR ~1 500
-    # vadných kusů; shapely.simplify zase opravuje přes buffer(0) a s tisíci děr trvá
+    # ale kříží blízké hranice - obrys pásma a jeho díru: u auta na 2 h po ČR ~1 500
+    # vadných kusů - shapely.simplify zase opravuje přes buffer(0) a s tisíci děr trvá
     # sekundy. coverage_simplify (topologii zachovávající Visvalingam-Whyatt) po
     # jednotlivých polygonech nekříží prstence téhož polygonu. Společně přes všechna
     # pásma to nejde: hranice sousedních pásem nejsou bod po bodu totožné.
@@ -206,7 +206,7 @@ def _round_valid(p, grid):
 
 def geom_to_wgs_geojson(geom, grid=1e-6):
     """Do WGS84 a na mřížku 1e-6° (~0,1 m). Prosté zaokrouhlení souřadnic by blízké
-    prstence zkřížilo nebo zkolabovalo; set_precision po polygonech zachová validitu."""
+    prstence zkřížilo nebo zkolabovalo - set_precision po polygonech zachová validitu."""
     parts = list(_polygons_of(geom))
     if not parts:
         return {"type": "MultiPolygon", "coordinates": []}
@@ -229,7 +229,7 @@ def isochrone_polygons(g: Graph, dist, visited, minutes, origin_xy, cell=20.0, r
                        mask_nodes=None, bands=False, scale=1.0):
     """GeoJSON FeatureCollection, prvky od největšího času po nejmenší.
 
-    Plocha `area_km2` je vždy kumulativní (vše do T minut); u pásem je navíc `band_km2`.
+    Plocha `area_km2` je vždy kumulativní (vše do T minut) - u pásem je navíc `band_km2`.
     """
     levels = sorted(set(float(m) * 60 for m in minutes))
     gx, gy, grid, cell_used = time_raster(g, dist, visited, levels[-1], origin_xy, cell, radius, mask_nodes,

@@ -60,7 +60,7 @@ def netex_jdf(public, vfrom, vto, journeys, detour=False, mode="bus", short=None
 
 
 def netex_rail(pa, bits_from, bits, stops, otn="4370", related=None, orig=None, pubts="2026-12-07T12:00:00"):
-    """stops: [(kód, název, příjezd, offset, odjezd, offset, StopUse|None)]; orig = (od, bitmapa)"""
+    """stops: [(kód, název, příjezd, offset, odjezd, offset, StopUse|None)] - orig = (od, bitmapa)"""
     ssp, pts, times = [], [], []
     for k, (code, name, a, ao, d, do, use) in enumerate(stops, 1):
         ssp.append(f'<ScheduledStopPoint id="CZ:CISJR_CZPTT:ScheduledStopPoint:{code}"><Name>{name}</Name><Location/></ScheduledStopPoint>')
@@ -200,7 +200,7 @@ def test_bus_midnight_calendar_and_flags(tmp_path):
     assert st["trips"] == 2
     assert _times(g, "b1") == [("23:50:00", "23:50:00", "0", "0"), ("24:20:00", "24:21:00", "1", "3"),
                                ("24:45:00", "24:45:00", "0", "0")]
-    # spoj přes půlnoc jede i 10. 12. (den před --start), ranní spoj ten den ne; 20. 12. je mimo okno
+    # spoj přes půlnoc jede i 10. 12. (den před --start), ranní spoj ten den ne - 20. 12. je mimo okno
     assert _dates(g, "b1") == ["20261210", "20261212", "20261214"]
     assert _dates(g, "b2") == ["20261212", "20261214"]
     r = g["routes.txt"][0]
@@ -302,7 +302,7 @@ def test_czptt_passes_cancel_and_negative_offset(tmp_path):
 
 
 def test_mhd_bus_mode_fix_and_prepare(tmp_path, monkeypatch):
-    """DrahyMestske s TransportMode=bus -> tramvaj/trolejbus; výstup přečte izochrony.gtfs.prepare."""
+    """DrahyMestske s TransportMode=bus -> tramvaj/trolejbus - výstup přečte izochrony.gtfs.prepare."""
     days = [D(2026, 12, 1) + dt.timedelta(days=i) for i in range(30)]
     tram = [("Ostrava,,Hlavní nádraží", None, "23:55:00", None, None, None),
             ("Ostrava,,Dubina", "00:25:00", None, None, None, None)]
@@ -323,7 +323,7 @@ def test_mhd_bus_mode_fix_and_prepare(tmp_path, monkeypatch):
     feed = gtfs.Feed("cisjr_test")
     assert feed.valid_range() == (D(2026, 12, 11), D(2026, 12, 17))
     tt = gtfs.Timetable.for_date(feed, D(2026, 12, 12))
-    # 4 spoje: oba z 12. 12. + oba z 11. 12. po půlnoci; ranní z 13. 12. (0:00-6:00) zde nejsou
+    # 4 spoje: oba z 12. 12. + oba z 11. 12. po půlnoci - ranní z 13. 12. (0:00-6:00) zde nejsou
     assert tt.n_trips == 4
     # 23:55 -> 24:25: z předchozího dne posunuto o -24 h
     assert sorted(set(tt.st_dep.tolist())) == [-300, 1500, 86100, 87900]
@@ -348,7 +348,7 @@ def test_coords_abbreviations_town_vote_and_local_search():
 
 
 def test_town_hint_keeps_known_bare_names():
-    """Holý název obce se známou polohou ('Senorady') se nepřejmenuje; 'Divadlo' dostane obec linky."""
+    """Holý název obce se známou polohou ('Senorady') se nepřejmenuje - 'Divadlo' dostane obec linky."""
     ci = CoordIndex()
     ci.add_layer("jrutil", [("Senorady", 49.12, 16.24), ("Opava,Kylešovice", 49.93, 17.92), ("Opava,Divadlo", 49.94, 17.90),
                             ("Jihlava,Divadlo", 49.40, 15.59)], bare_ok=True)
@@ -380,7 +380,7 @@ def test_stop_located_by_trip_neighbours(tmp_path):
 
 def test_same_name_village_elsewhere_relocated_per_trip(tmp_path):
     """'Ves,obec' a 'Ves,náves' mají podle názvu polohu stejnojmenné obce o 250 km dál: spoj by tam
-    "letěl". Pro tento spoj se najdou stejnojmenné zastávky u jeho sousedů; vzdálená zůstane jiným spojům."""
+    "letěl". Pro tento spoj se najdou stejnojmenné zastávky u jeho sousedů - vzdálená zůstane jiným spojům."""
     ci = CoordIndex()
     ci.add_layer("a", [("Obec,A", 50.00, 14.00), ("Ves,obec", 49.00, 17.00), ("Ves,náves", 49.001, 17.001),
                        ("Obec,D", 50.03, 14.03), ("Daleko,X", 49.01, 17.01)])
@@ -405,7 +405,7 @@ def test_same_name_village_elsewhere_relocated_per_trip(tmp_path):
 
 
 def test_implausible_stop_position_is_dropped(tmp_path):
-    """Zastávka s chybnou polohou (spoj by jel > 150 km/h tam i zpět) ztratí souřadnice; sousedé ne."""
+    """Zastávka s chybnou polohou (spoj by jel > 150 km/h tam i zpět) ztratí souřadnice - sousedé ne."""
     ci = CoordIndex()
     ci.add_layer("a", [("Obec,A", 50.00, 14.00), ("Obec,B", 49.00, 17.00), ("Obec,C", 50.01, 14.01), ("Obec,D", 50.02, 14.02)])
     days = [D(2026, 12, 14), D(2026, 12, 15)]

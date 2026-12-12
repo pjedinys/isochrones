@@ -1,6 +1,6 @@
 """Výpočet v prohlížeči (web/worker.js, spuštěný v Node) musí dát totéž co Python engine.
 
-Potřebuje postavené grafy (data/graph/cz) a export (site/); jinak se přeskočí.
+Potřebuje postavené grafy (data/graph/cz) a export (site/) - jinak se přeskočí.
 Rozdíly vznikají jen zaokrouhlením při exportu (časy hran na 0,1 s, souřadnice na
 jednotky EPSG:3857), proto tolerance 0,05 min a 0,1 % dosažených uzlů.
 """
@@ -48,7 +48,7 @@ def test_browser_engine_matches_python():
     meta = json.loads((SITE / "data" / "meta.json").read_text(encoding="utf-8"))
     cases = [("walk", 50.08755, 14.42115, 30), ("bike", 50.08755, 14.42115, 30),
              ("car", 50.08755, 14.42115, 60), ("car", 49.1951, 16.6081, 45)]
-    # auto: plný detail všech dosažených dlaždic (jinak jen jádro mimo okolí bodu – viz test_lod.py)
+    # auto: plný detail všech dosažených dlaždic (jinak jen jádro mimo okolí bodu - viz test_lod.py)
     queries = [{"lat": la, "lon": lo, "mode": m, "minutes": mi, "probes": PROBES, "view": "all"} for m, la, lo, mi in cases]
     dep = None
     if "transit" in meta:

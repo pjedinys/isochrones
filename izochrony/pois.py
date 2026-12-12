@@ -1,14 +1,14 @@
 """Pojmenovaná místa z OSM pro hledání v aplikaci: obchody, služby, turistické cíle, zastávky, ulice,
 obce a čtvrti.
 
-    python -m izochrony.pois        # data/raw/*.osm.pbf -> data/graph/cz/pois.json.gz (~2–3 min)
+    python -m izochrony.pois        # data/raw/*.osm.pbf -> data/graph/cz/pois.json.gz (~2-3 min)
 
 Tři průchody souborem (pyosmium): uzly a cesty s klíči míst (poloha cesty = průměr jejích uzlů),
 relace (multipolygony, např. parky a obchodní centra) a jejich vnější cesty. Duplicity (totéž místo
 jako bod i plocha) se slučují podle názvu a druhu do 300 m, nástupiště jedné zastávky do 400 m, úseky
 jedné ulice do 600 m. Hledá se i podle alternativních názvů (alt_name, official_name, short_name,
 old_name). Obec u místa: addr:city, jinak nejbližší obec/město. Výstup čte export
-(site/data/pois.json.gz); stavba běží s grafy (týdně), protože potřebuje .pbf.
+(site/data/pois.json.gz) - stavba běží s grafy (týdně), protože potřebuje .pbf.
 """
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ LABELS = {
 SKIP_VALUES = {"vending_machine", "bench", "waste_basket", "waste_disposal", "parking_space", "parking_entrance",
                "bicycle_parking", "telephone", "clock", "hunting_stand", "grit_bin", "post_box", "recycling",
                "drinking_water", "fountain", "atm", "letter_box", "parcel_locker", "yes", "no"}
-# drobnosti, které by index zahltily (pomístní názvy, pamětní desky, kříže; rozcestníky viz kind_of)
+# drobnosti, které by index zahltily (pomístní názvy, pamětní desky, kříže - rozcestníky viz kind_of)
 SKIP_KINDS = {"place=locality", "historic=memorial", "historic=wayside_cross", "historic=wayside_shrine",
               "historic=boundary_stone", "amenity=shelter"}
 PLACE_TOWN = ("city", "town", "village")
@@ -120,7 +120,7 @@ def kind_of(tags) -> str | None:
         if k == "public_transport" and v in ("platform", "stop_position"):
             continue   # zastávky zvlášť (stop_of)
         if k == "building" and f"{k}={v}" not in LABELS:
-            continue   # budovy jen nádraží; jinak by šly všechny pojmenované domy
+            continue   # budovy jen nádraží - jinak by šly všechny pojmenované domy
         if k == "office" and f"{k}={v}" not in LABELS:
             continue   # kanceláře firem by index zahltily
         if k in ("natural", "aeroway", "railway", "public_transport", "healthcare") and f"{k}={v}" not in LABELS:
@@ -224,7 +224,7 @@ def build(pbf=C.OSM_PBF, dst=OUT):
     k = math.cos(math.radians(49.8))
     xy = np.c_[lon * 111320 * k, lat * 110540]   # metry (pro sloučení a nejbližší obec stačí)
     # sloučení duplicit: stejný normalizovaný název a druh do 300 m (přednost relaci a ploše před bodem),
-    # nástupiště zastávky do 400 m, úseky ulice do 600 m (řetězově – dlouhá ulice zůstane jednou)
+    # nástupiště zastávky do 400 m, úseky ulice do 600 m (řetězově - dlouhá ulice zůstane jednou)
     rad = {"stop": 400, "street": 600}
     order = sorted(range(len(rows)), key=lambda i: "rwn".index(rows[i][5]))
     tree = cKDTree(xy)
@@ -243,8 +243,8 @@ def build(pbf=C.OSM_PBF, dst=OUT):
                         stack.append(j)
     idx = np.flatnonzero(keep)
     # obec: addr:city, jinak nejbližší obec / město (u obcí a čtvrtí samotných vyšší celek nepřidávat)
-    # obec bez addr:city: nejmenší vzdálenost vztažená k poloměru obce podle počtu obyvatel (10 m × √obyv.,
-    # Praha ~11 km, Brno ~6 km, vesnice stovky metrů) – jinak by v Praze vyhrávala nejbližší bývalá vesnice
+    # obec bez addr:city: nejmenší vzdálenost vztažená k poloměru obce podle počtu obyvatel (10 m x √obyv.,
+    # Praha ~11 km, Brno ~6 km, vesnice stovky metrů) - jinak by v Praze vyhrávala nejbližší bývalá vesnice
     towns = [i for i in idx if rows[i][1] in ("place=city", "place=town", "place=village")]
     ttree = cKDTree(xy[towns]) if towns else None
     dflt = {"place=city": 100_000, "place=town": 5_000, "place=village": 300}
@@ -267,7 +267,7 @@ def build(pbf=C.OSM_PBF, dst=OUT):
         if kind not in kind_ix:
             kind_ix[kind] = len(kinds); kinds.append(kind)
         ents.append((name, kind_ix[kind], city_ix[city], int(round(lat[i] * 1e5)), int(round(lon[i] * 1e5)), rows[i][6]))
-    # po sloupcích, seřazené podle polohy (Mortonovo pořadí) se souřadnicemi jako rozdíly: gzip −32 %
+    # po sloupcích, seřazené podle polohy (Mortonovo pořadí) se souřadnicemi jako rozdíly: gzip -32 %
     # proti řádkům seřazeným podle názvu (~3,3 MB místo 4,9 MB)
     la0, lo0 = min(e[3] for e in ents), min(e[4] for e in ents)
 

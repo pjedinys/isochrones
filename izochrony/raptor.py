@@ -1,10 +1,10 @@
-"""RAPTOR (Delling a kol., 2012) – nejdřívější příjezd na všechny zastávky, numba.
+"""RAPTOR (Delling a kol., 2012) - nejdřívější příjezd na všechny zastávky, numba.
 
 Kolo k = nejvýše k jízd. Přestup (k >= 2) vyžaduje rezervu `slack[s]` na zastávce
-nástupu; první nástup po příchodu pěšky ji nemá (docházka se počítá přesně po síti).
+nástupu - první nástup po příchodu pěšky ji nemá (docházka se počítá přesně po síti).
 Mezi jízdami je nejvýš jeden pěší přestup (`fp_*`) a vede od příjezdu vozidlem.
 Proto má zastávka dva štítky: nejlepší příjezd vůbec (pro nástup a výsledek) a nejlepší
-příjezd vozidlem (pro pěší přestup) – horší příjezd vozidlem se pořád hodí, když na
+příjezd vozidlem (pro pěší přestup) - horší příjezd vozidlem se pořád hodí, když na
 zastávku vede rychlejší pěší přestup, ze kterého se dál pěšky nesmí.
 Příjezd, který nepřekoná docházku pěšky z výchozího bodu, se zahodí (pěšky je to dřív
 a docházka je nejkratší chůze, takže pokrývá i přestup dál).
@@ -147,13 +147,13 @@ def rraptor(deps, budget, access_stops, access_times, n_stops, max_rounds,
             fp_ptr, fp_to, fp_time, slack):
     """Range RAPTOR (Delling a kol., 2012): všechny odjezdy `deps` (vzestupně) najednou.
 
-    Odjezdy se zpracují od posledního k prvnímu a štítky zůstávají – cesta pozdějším
+    Odjezdy se zpracují od posledního k prvnímu a štítky zůstávají - cesta pozdějším
     odjezdem jde i z dřívějšího (počká se), takže se přepočítá jen to, co se zlepší.
-    Kolo k drží vlastní štítky (příjezd vůbec / vozidlem s 1..k jízdami); zlepšení se
+    Kolo k drží vlastní štítky (příjezd vůbec / vozidlem s 1..k jízdami) - zlepšení se
     propisuje do vyšších kol.
 
-    Vrací rel[i, s] = příjezd na zastávku aspoň jednou jízdou − deps[i] (INF32 = nedosaženo
-    v rozpočtu, nebo pěšky dřív) – pro každý odjezd totéž, co `raptor` u zastávek s rounds > 0.
+    Vrací rel[i, s] = příjezd na zastávku aspoň jednou jízdou - deps[i] (INF32 = nedosaženo
+    v rozpočtu, nebo pěšky dřív) - pro každý odjezd totéž, co `raptor` u zastávek s rounds > 0.
     """
     INF = np.int32(2 ** 30)
     K = deps.shape[0]

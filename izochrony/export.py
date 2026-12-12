@@ -1,15 +1,15 @@
 """Export statické stránky (GitHub Pages): dlaždice grafů + jízdní řády po dnech.
 
-Výpočet běží v prohlížeči (engine/engine.js ve Web Workeru); tady se jen připraví data
+Výpočet běží v prohlížeči (engine/engine.js ve Web Workeru) - tady se jen připraví data
 (formáty podrobně v engine/DOCS.md):
 
-  site/index.html, site/sw.js            – aplikace (kopie z web/)
-  site/engine/*.js                       – engine (kopie z engine/)
-  site/data/meta.json                    – módy, parametry, dny s jízdními řády
-  site/data/<mode>/index.json            – dlaždice: [start, počet, x0, y0, x1, y1]
-  site/data/<mode>/t<i>.bin.gz           – uzly a hrany jedné dlaždice (formát IT02)
-  site/data/transit/stops.bin.gz         – napojení zastávek, pěší přestupy, kolo/auto k zastávce (TR04)
-  site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03; příznaky 2 druh dopravy, 4 linka, 8 zhuštěno)
+  site/index.html, site/sw.js            - aplikace (kopie z web/)
+  site/engine/*.js                       - engine (kopie z engine/)
+  site/data/meta.json                    - módy, parametry, dny s jízdními řády
+  site/data/<mode>/index.json            - dlaždice: [start, počet, x0, y0, x1, y1]
+  site/data/<mode>/t<i>.bin.gz           - uzly a hrany jedné dlaždice (formát IT02)
+  site/data/transit/stops.bin.gz         - napojení zastávek, pěší přestupy, kolo/auto k zastávce (TR04)
+  site/data/transit/tt-YYYYMMDD.bin.gz   - jízdní řád jednoho dne (TT03 - příznaky 2 druh dopravy, 4 linka, 8 zhuštěno)
 
 Dlaždice = listy kvadrantového stromu nad globálním Z-pořadím uzlů: uzly jedné
 dlaždice tvoří souvislý rozsah id, takže hrana míří na globální id a prohlížeč najde
@@ -38,24 +38,24 @@ from .gtfs import TRANSFER_SLACK_S, Timetable, default_feed, load_feed
 from .transit import TransitLinks, access_links
 
 MAX_TILE_NODES = 16_000
-# jádro sítě pro auto (izochrony/core.py): uzly na hranici dlaždic + silnice do II. třídy; v malém
+# jádro sítě pro auto (izochrony/core.py): uzly na hranici dlaždic + silnice do II. třídy - v malém
 # měřítku se kreslí jen ty (a dálnice, I. tř.), detail dlaždic se dotahuje pro výřez mapy
 CORE = {"car": {"level": 3, "draw": 3, "detail_zoom": 12},
         "bike": {"level": 4, "draw": 4, "detail_zoom": 12}}   # kolo: i silnice III. třídy
-# pevný rozsah pro Z-pořadí (EPSG:3857, s rezervou kolem ČR) – stejný pro všechny módy
+# pevný rozsah pro Z-pořadí (EPSG:3857, s rezervou kolem ČR) - stejný pro všechny módy
 EXTENT = (1_300_000.0, 6_150_000.0, 2_150_000.0, 6_650_000.0)
 MAX_MINUTES = {"walk": 120, "bike": 120, "car": 180, "transit": 120}
 
 
 def _planes(a: np.ndarray) -> bytes:
-    """Bajtové roviny: nejdřív všechny nejnižší bajty, pak další… – gzip pak čísla zkomprimuje
+    """Bajtové roviny: nejdřív všechny nejnižší bajty, pak další... - gzip pak čísla zkomprimuje
     o ~5 % líp (s rozdíly souřadnic celkem -11 až -12 % na dlaždici)."""
     a = np.ascontiguousarray(a)
     return a.view(np.uint8).reshape(-1, a.itemsize).T.tobytes()
 
 
 def _delta(v: np.ndarray, base: int) -> np.ndarray:
-    """Rozdíly po sobě jdoucích hodnot (první od `base`) – uzly jsou v Z-pořadí, rozdíly jsou malé."""
+    """Rozdíly po sobě jdoucích hodnot (první od `base`) - uzly jsou v Z-pořadí, rozdíly jsou malé."""
     return np.diff(np.r_[np.int64(base), v.astype(np.int64)]).astype(np.int32)
 
 
@@ -103,7 +103,7 @@ def quadtree_tiles(codes, max_nodes=MAX_TILE_NODES):
 
 
 def _v_bound(g: Graph) -> float:
-    """Horní mez rychlosti postupu vzdušnou čarou (m/s) – určuje, které dlaždice načíst.
+    """Horní mez rychlosti postupu vzdušnou čarou (m/s) - určuje, které dlaždice načíst.
     Hrany kratší než 20 m mají čas zaokrouhlený tak, že by mez zkreslily."""
     deg = np.diff(g.indptr)
     src = np.repeat(np.arange(g.n), deg)
@@ -140,7 +140,7 @@ def export_graph(region: str, mode: str, out: Path):
     y = np.round(g.y[order].astype(np.float64)).astype(np.int32)
     snap = g.snap[order]
     w_ds = np.clip(np.round(w * 10), 1, 65535).astype(np.uint16)
-    # souběžné čáry (chodník podél silnice ap.) jen skrýt v mapě; auto: dvojice jednosměrek
+    # souběžné čáry (chodník podél silnice ap.) jen skrýt v mapě - auto: dvojice jednosměrek
     # u frontu dosahu nesedí, proto jen chůze a kolo
     hide, mid = None, None
     if mode in ("walk", "bike") and ef is not None:
@@ -169,13 +169,13 @@ def export_graph(region: str, mode: str, out: Path):
     d.mkdir(parents=True)
     tiles = quadtree_tiles(codes)
     index, total = [], 0
-    # třída silnice u hran (bity osm_graph.CLASS_BITS) – kreslení podle měřítka; jen módy s jádrem
+    # třída silnice u hran (bity osm_graph.CLASS_BITS) - kreslení podle měřítka - jen módy s jádrem
     cls = ef if (mode in CORE and ef is not None) else None
     core_info = None
     tile_of = np.empty(g.n, np.int64)
     for i, (lo, hi) in enumerate(tiles):
         tile_of[lo:hi] = i
-    # hrany do dlaždice z jiných dlaždic (obrácený výpočet – izochrony podle příjezdu): podle cíle
+    # hrany do dlaždice z jiných dlaždic (obrácený výpočet - izochrony podle příjezdu): podle cíle
     cross = np.flatnonzero(tile_of[src] != tile_of[dst])
     cross = cross[np.argsort(dst[cross], kind="stable")]
     cross_dst = dst[cross]
@@ -231,7 +231,7 @@ def export_graph(region: str, mode: str, out: Path):
 
 
 def _hidden_crossings(indptr, dst, x, y, sc, ef, hidden_sw) -> np.ndarray:
-    """Přechod (do 30 m), jehož konec leží na skrytém chodníku, se taky skryje – ulici už kreslí
+    """Přechod (do 30 m), jehož konec leží na skrytém chodníku, se taky skryje - ulici už kreslí
     vozovka nebo osa ulice a přechod by z ní trčel jako krátká příčka."""
     n = len(indptr) - 1
     src = np.repeat(np.arange(n, dtype=np.int64), np.diff(indptr))
@@ -272,7 +272,7 @@ def _export_core(d: Path, tiles, tile_of, indptr, dst, w, ef, x, y, cfg) -> dict
     souřadnice cílů mimo dlaždici."""
     core, cs, cd, cw, cf = build_core(indptr, dst, w, ef, tile_of, cfg["level"])
     # zkratky delší než 6553 s (polní cesty přes velkou dlaždici) se do formátu nevejdou a do žádné
-    # izochrony nepatří (nejdelší čas je 2 h u kola; přímé hrany sítě jsou vždy kratší)
+    # izochrony nepatří (nejdelší čas je 2 h u kola - přímé hrany sítě jsou vždy kratší)
     ok = (cw * 10 <= 65535) | (cf != 0)
     cs, cd, cw, cf = cs[ok], cd[ok], cw[ok], cf[ok]
     deg_all = np.bincount(cs, minlength=len(core))
@@ -318,7 +318,7 @@ def export_transit(region: str, ranks: dict, out: Path):
 
     node = ranked("walk", links.stop_node)
     off = np.clip(np.round(links.stop_off * 10), 0, 65535).astype(np.uint16)
-    # kolo/auto k zastávce (kombinovaná docházka); chybí-li graf, nikam se nenapojí
+    # kolo/auto k zastávce (kombinovaná docházka) - chybí-li graf, nikam se nenapojí
     acc_parts = []
     for m in ("bike", "car"):
         if m in ranks:
@@ -336,7 +336,7 @@ def export_transit(region: str, ranks: dict, out: Path):
         _planes(node), _planes(off), _planes(slack), _planes(_delta(sxi, 0)), _planes(_delta(syi, 0)),
         _planes(np.diff(links.fp_ptr).astype(np.uint32)), _planes(links.fp_to.astype(np.uint32)),
         _planes(np.clip(links.fp_time, 0, 65535).astype(np.uint16)), *acc_parts])
-    # názvy zastávek a linek (NM01) – načte se až s první trasou: zastávky, pak linky (číslo, druh, barva)
+    # názvy zastávek a linek (NM01) - načte se až s první trasou: zastávky, pak linky (číslo, druh, barva)
     def strs(a):
         return "\n".join(str(v) if v is not None and str(v) != "nan" else "" for v in a).encode("utf-8")
 
@@ -367,10 +367,10 @@ def export_transit(region: str, ranks: dict, out: Path):
         # mezinárodní dálkové autobusy jedou přes 18 h -> takový den má časy v uint32
         wide = int(max(arr_off.max(), dep_off.max()) > 65535)
         flags = (tt.st_board.astype(np.uint8) | (tt.st_alight.astype(np.uint8) << 1))
-        # druh dopravy vzoru (route_type: 2 = vlak) – kolo s sebou jen do vlaku
+        # druh dopravy vzoru (route_type: 2 = vlak) - kolo s sebou jen do vlaku
         pat_type = feed.route_type[tt.pat_route].astype(np.uint8)
         # příznak 8 (zhuštěno, -45 % gz): délky vzorů místo ukazatelů, id zastávek u16, začátky spojů jako
-        # rozdíl od předchozího spoje vzoru, místo časů od začátku spoje jízdní doba úseku a stání;
+        # rozdíl od předchozího spoje vzoru, místo časů od začátku spoje jízdní doba úseku a stání,
         # vše po bajtových rovinách. Příznak 4: linka vzoru (index do names.bin).
         t0d = np.diff(np.r_[np.int64(0), t0_trip])
         tstart = tt.pat_trip_ptr[:-1][trips_per > 0]
@@ -395,7 +395,7 @@ def export_transit(region: str, ranks: dict, out: Path):
 
 
 def graph_rank(region: str, mode: str) -> np.ndarray:
-    """Pořadí uzlů v exportu (globální Z-pořadí) – stejné jako v export_graph."""
+    """Pořadí uzlů v exportu (globální Z-pořadí) - stejné jako v export_graph."""
     g = Graph.load(region, mode)
     order = np.argsort(morton_codes(g.x, g.y), kind="stable")
     rank = np.empty(g.n, np.int64)
@@ -404,12 +404,12 @@ def graph_rank(region: str, mode: str) -> np.ndarray:
 
 
 def copy_pois(region: str, data: Path):
-    """Index míst pro hledání (izochrony/pois.py, staví se s grafy); bez něj aplikace hledá jen souřadnice."""
+    """Index míst pro hledání (izochrony/pois.py, staví se s grafy) - bez něj aplikace hledá jen souřadnice."""
     src = C.GRAPH_DIR / region / "pois.json.gz"
     if src.exists():
         shutil.copy2(src, data / "pois.json.gz")
     else:
-        print(f"  index míst {src} chybí (python -m izochrony.pois) – hledání podle názvu nebude", flush=True)
+        print(f"  index míst {src} chybí (python -m izochrony.pois) - hledání podle názvu nebude", flush=True)
 
 
 def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("walk", "bike", "car"),
@@ -419,7 +419,7 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
     data.mkdir(parents=True, exist_ok=True)
     for f in ("index.html", "sw.js", "icon.svg"):  # aplikace (web/)
         shutil.copy2(C.ROOT / "web" / f, out / f)
-    (out / "engine").mkdir(exist_ok=True)           # engine (modul, worker, klient) – viz engine/README.md
+    (out / "engine").mkdir(exist_ok=True)           # engine (modul, worker, klient) - viz engine/README.md
     for f in (C.ROOT / "engine").glob("*.js"):
         shutil.copy2(f, out / "engine" / f.name)
     (out / "worker.js").unlink(missing_ok=True)     # před rozdělením na engine/ a web/
@@ -427,7 +427,7 @@ def export(region: str = C.DEFAULT_REGION, out: Path = C.ROOT / "site", modes=("
     copy_pois(region, data)
     if app_only:
         return
-    if transit_only:   # dlaždice grafů beze změny (stejné grafy) – jen jízdní řády a napojení zastávek
+    if transit_only:   # dlaždice grafů beze změny (stejné grafy) - jen jízdní řády a napojení zastávek
         meta = json.loads((data / "meta.json").read_text(encoding="utf-8"))
         meta["built"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         meta["transit"] = export_transit(region, {m: graph_rank(region, m) for m in meta["modes"]}, data)

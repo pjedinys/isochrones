@@ -1,5 +1,5 @@
 # Postaví data a nasadí statickou stránku na GitHub Pages.
-# Denně kvůli jízdním řádům PID (platí jen ~2 týdny dopředu); grafy z OSM se staví
+# Denně kvůli jízdním řádům PID (platí jen ~2 týdny dopředu) - grafy z OSM se staví
 # jednou týdně (nebo po změně kódu grafu) a mezi běhy se drží v cache.
 name: Pages
 
@@ -154,7 +154,7 @@ jobs:
           restore-keys: cisjr-
 
       # Oficiální celostátní jízdní řády (MD, ftp.cisjr.cz) -> GTFS. Polohy zastávek: JrUtil,
-      # OSM (.pbf, jinak uložený výtah), PID. Úspěšný převod se uloží do cache; když FTP nebo převod
+      # OSM (.pbf, jinak uložený výtah), PID. Úspěšný převod se uloží do cache - když FTP nebo převod
       # selže, použije se poslední úspěšný (jízdní řády v něm platí 3 týdny dopředu).
       - name: Celostátní jízdní řády (CIS JŘ)
         id: cisjr

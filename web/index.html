@@ -50,7 +50,7 @@
     color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
   .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .places { position: relative; }
-  /* sloupec pro × je vyhrazený vždy, aby pole při jeho objevení neposkakovala */
+  /* sloupec pro křížek je vyhrazený vždy, aby pole při jeho objevení neposkakovala */
   .prow { position: relative; display: grid; grid-template-columns: 24px 1fr 22px; gap: 2px; align-items: center; margin: 5px 0; }
   .prow + .prow::before { content: ""; position: absolute; left: 11px; top: -15px; height: 20px; border-left: 2px dotted var(--muted); opacity: .6; }
   .prow input { padding: 7px 9px; background: var(--bg); }
@@ -78,14 +78,14 @@
   .when .dt { display: flex; gap: 6px; margin-top: 6px; }
   .when .dt input { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
   .when .dt input[type="time"] { cursor: pointer; }
-  .nowb { flex: none; width: 48px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);   /* pevná šířka: tučné „Teď“ nic neposune */
+  .nowb { flex: none; width: 48px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);   /* pevná šířka: tučné "Teď" nic neposune */
     color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   .nowb[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .when select { width: auto; flex: none; border-radius: 16px; padding: 5px 8px; font-size: 13px; font-weight: 600;
     color: var(--accent); background: var(--panel); }
   .when input { width: auto; flex: 1; min-width: 0; padding: 5px 7px; font-size: 13px; }
   #status { margin-top: 8px; font-size: 12px; color: var(--muted); }
-  #status:empty { display: none; }   /* žádné místo navíc; průběh výpočtu je vlevo dole */
+  #status:empty { display: none; }   /* žádné místo navíc - průběh výpočtu je vlevo dole */
   #status.err { color: var(--err); }
   .warn { color: var(--err); margin-top: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -281,7 +281,7 @@ const R = 6378137, HALF = Math.PI * R;
 const toMerc = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
 const PALETTE = ["#0f9d58", "#7cb342", "#e6b800", "#f57c00", "#e53935", "#8e24aa", "#3949ab"];
 const DEFAULT_MIN = { walk: "10, 20, 30", bike: "10, 20, 30", car: "15, 30, 45, 60", transit: "15, 30, 45, 60" };
-// plynulé barvy: jeden horní čas (výpočet potřebuje mez), barva podle přesného času 0…T
+// plynulé barvy: jeden horní čas (výpočet potřebuje mez), barva podle přesného času 0...T
 // plynulé barvy bez zadaného času: počítá se do štědré meze podle způsobu (auto a kolo přes jádro sítě
 // levně), stupnice barev se přizpůsobí nejdelšímu času, který je vidět v mapě
 const CONT_AUTO = { walk: 120, bike: 180, car: 300, transit: 120 };
@@ -308,7 +308,7 @@ const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.
 L.tileLayer("https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
             { maxZoom: 20, bounds: [[48.4, 11.9], [51.2, 19.0]], attribution: "Ortofoto a popisky © ČÚZK" }).addTo(map);   // mimo ČR dlaždice nejsou (404)
 // Popisky: ČÚZK Geonames (obce, části obcí, řeky a vodní plochy) a RÚIAN (názvy ulic bez čar ulic, bílé
-// s tmavým lemem). Dlaždice dlaždicové služby s popisky ČÚZK nemá - ArcGIS „export“ vykreslí obrázek na
+// s tmavým lemem). Dlaždice dlaždicové služby s popisky ČÚZK nemá - ArcGIS "export" vykreslí obrázek na
 // celý výřez (po dlaždicích by se popisky na hranách ořezávaly), po posunu mapy se vymění.
 map.createPane("labels");
 map.getPane("labels").style.zIndex = 450;   // nad čarami izochrony a trasy, pod značkami
@@ -351,7 +351,7 @@ const LabelLayer = L.Layer.extend({
       size: `${Math.round(sz.x * dpr)},${Math.round(sz.y * dpr)}`, dpi: Math.round(96 * dpr), format: "png32",
       transparent: "true", f: "image", ...this.params });
     const seq = ++this.seq, img = L.imageOverlay(`${this.url}/export?${q}`, b, { pane: "labels", interactive: false });
-    img.once("load", () => {   // starý obrázek zmizí, až je nový načtený; opožděný starší dotaz se zahodí
+    img.once("load", () => {   // starý obrázek zmizí, až je nový načtený - opožděný starší dotaz se zahodí
       if (seq !== this.seq) { img.remove(); return; }
       if (this.img) this.img.remove();
       this.img = img;
@@ -377,10 +377,10 @@ function contScale(size, X, T) {
   if (sMin !== viewScale) { viewScale = sMin; setTimeout(renderLegend, 0); }
   return Math.min(T, sMin * 60);
 }
-// na ortofotu (pestrý podklad) o něco silnější čáry než dřív na šedé mapě
+// na ortofotu (pestrý podklad) o něco silnější čáry
 const lineWidth = (z) => z <= 9 ? 1.1 : z <= 11 ? 1.4 : z <= 13 ? 2 : z <= 15 ? 2.8 : 3.6;
 
-// ---- WebGL2: úsek = instance se 7 floaty (x1, y1, x2, y2, ta, tb, ±(w+1)); záporné = není hlavní silnice,
+// ---- WebGL2: úsek = instance se 7 floaty (x1, y1, x2, y2, ta, tb, +-(w+1)) - záporné = není hlavní silnice,
 // DASH + 1 = čára od bodu k síti (čárkovaně, barva podle času po délce, za mezí času bíle naznačená)
 const DASH = 1e6;
 const GL_VS = `#version 300 es
@@ -409,7 +409,7 @@ void main() {
   else { int b = 0; while (b < u_nb - 1 && tc > u_cuts[b]) b++; v_col = u_pal[b % 7]; }
   vec2 d = p2 - p1; float len = length(d);
   vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0), nrm = vec2(-dir.y, dir.x);
-  int k = gl_VertexID;                  // 2 trojúhelníky; obdélník o r větší (kulaté konce, vyhlazení)
+  int k = gl_VertexID;                  // 2 trojúhelníky - obdélník o r větší (kulaté konce, vyhlazení)
   float r = u_hw + 1.0;
   float along = (k == 1 || k == 4 || k == 5) ? len + r : -r, across = (k == 2 || k == 3 || k == 5) ? r : -r;
   vec2 p = p1 + dir * along + nrm * across;
@@ -475,7 +475,7 @@ function glSetup(G) {
   Object.assign(G, { prog, vao, buf, u, data: null, n: 0 });
 }
 // nahrání výsledku: pořadí podle času konce sestupně -> rychlejší úseky leží navrchu (jako pásma
-// kreslená od posledního) pro jakoukoli mez času; souběžné čáry (eh) se vynechají rovnou
+// kreslená od posledního) pro jakoukoli mez času - souběžné čáry (eh) se vynechají rovnou
 function glUpload(G, d) {
   const { nx, ny, nt, ea, eb, ew, eh, ec } = d.a, E = ea.length, gl = G.gl;
   const start = new Uint32Array(65537);
@@ -563,7 +563,7 @@ function draw2d(ctx, size, X) {
 }
 
 // Vlastní vrstva čar dosahu. Kreslí WebGL2: každý úsek je instance (konce v Mercatoru, časy konců),
-// nahraná jednou na výsledek; posun, přiblížení i přebarvení mění jen uniformy, čáru s kulatými konci
+// nahraná jednou na výsledek - posun, přiblížení i přebarvení mění jen uniformy, čáru s kulatými konci
 // a vyhlazením dopočítá shader. Canvas 2D (draw2d) jen bez WebGL2 - rastrování statisíců čar
 // s kulatými konci v něm trvá i sekundu.
 const NetLayer = L.Layer.extend({
@@ -633,10 +633,10 @@ legendCtl.addTo(map);
 function bandOf(t) { for (let i = 0; i < cuts.length; i++) if (t <= cuts[i] * 60) return i; return -1; }
 
 // ------------------------------------------------------------------ výpočet (engine ve Web Workeru)
-// engine/worker.js, data ze složky data/ vedle stránky; dva workery: porovnání A × B počítá souběžně
+// engine/worker.js, data ze složky data/ vedle stránky - dva workery: porovnání A x B počítá souběžně
 const engine = new IsochroneEngine({ workers: 2 });
 // jen optimalizace: data MHD dopředu, pak zahřátí enginu malým výpočtem ve středu mapy (první výpočty
-// po načtení jsou jinak o 50-90 ms pomalejší); přeskočí ho jakýkoli skutečný dotaz
+// po načtení jsou jinak o 50-90 ms pomalejší) - přeskočí ho jakýkoli skutečný dotaz
 let warmed = false;
 const prefetchTransit = () => engine.prefetch("transit", $("date").value).then(() => {
   if (warmed || layers.some(l => l.origin && l.result)) return;
@@ -647,7 +647,7 @@ const prefetchTransit = () => engine.prefetch("transit", $("date").value).then((
 function computeInWorker(q, chan, onPartial, quiet = false) {   // kanál = výpočet (vrstva): novější přeskočí starší
   return engine.compute(q, { channel: chan, onPartial: onPartial || undefined, onProgress: quiet ? undefined : (t) => setStatus(t) });
 }
-// trvalá mezipaměť dat (sw.js); první návštěva ji jen naplní
+// trvalá mezipaměť dat (sw.js) - první návštěva ji jen naplní
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 // podíl úseku a->b dosažitelný do času T (a je dosažené dřív)
@@ -666,7 +666,7 @@ function readCuts() {
   return [...new Set(v)].sort((p, q) => p - q);
 }
 
-// chyby nahoře u ovládání; průběh výpočtu („Počítám…“) vlevo dole místo časů, panel neposkakuje
+// chyby nahoře u ovládání - průběh výpočtu ("Počítám...") vlevo dole místo časů, panel neposkakuje
 let infoText = "";
 function setStatus(msg, err = false) {
   $("status").textContent = err ? msg : ""; $("status").className = err ? "err" : "";
@@ -674,7 +674,7 @@ function setStatus(msg, err = false) {
 }
 
 // ------------------------------------------------------------------ výpočty (vrstvy)
-// Každý výpočet má vlastní způsob dopravy a výchozí bod; časy, barvy a jízdní řád jsou
+// Každý výpočet má vlastní způsob dopravy a výchozí bod - časy, barvy a jízdní řád jsou
 // společné. Víc výpočtů se spojí: "nebo" = místa dosažitelná aspoň jedním (nejrychlejší
 // čas), "zároveň" = místa dosažitelná všemi (nejpomalejší čas).
 const LETTERS = "ABCDEF";
@@ -696,7 +696,7 @@ function keyOf(ly) {
   return k;
 }
 // MHD: okno odjezdů 10 min a medián pevně - v okně se počítá každý odjezd (rRAPTOR) a bere se obvyklý
-// čas; víc voleb v panelu nebylo potřeba
+// čas - víc voleb v panelu nebylo potřeba
 const WINDOW_S = 600, PERCENTILE = 50;
 function transitParams() {
   const [h, m] = curHM().split(":").map(Number);
@@ -774,7 +774,7 @@ function combineInWorker(rs, op) {   // spojení počítá engine ve workeru (st
 }
 // Tažení: krok (výpočet + přenos + kreslení) se měří pro každé nastavení zvlášť (klouzavý průměr). Výpočet
 // se spustí, jen když se ukazatel za dobu kroku posune nanejvýš o DRAG_TOL px - jinak by výsledek byl
-// zastaralý dřív, než se ukáže; spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví. Pěšky (krok
+// zastaralý dřív, než se ukáže - spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví. Pěšky (krok
 // ~20 ms) se tak počítá i rychlý pohyb, MHD (~110 ms) počká. Rychlost = posun za posledních ~150 ms vůči
 // času do teď (po zastavení klesá).
 const DRAG_TOL = 40;   // px
@@ -835,7 +835,7 @@ function connsOf(d) {
   return out;
 }
 
-// jen přebarvit; nový výpočet jen když nejdelší čas přesáhne spočítaný rozsah
+// jen přebarvit - nový výpočet jen když nejdelší čas přesáhne spočítaný rozsah
 function recolor() {
   saveHash();
   cuts = readCuts();
@@ -879,7 +879,7 @@ function renderLegend() {
 function renderInfo(tm) {
   const m = data.meta, k = Math.cos(m.origin[1] * Math.PI / 180) / 1000;  // Mercator -> km
   const { nx, ny, nt, ea, eb, ew, eh } = data.a, len = new Float64Array(cuts.length), T = cuts[cuts.length - 1] * 60;
-  // různé sítě (auto × pěšky) mají tutéž ulici dvakrát -> délka by byla nadsazená; při tažení se nepočítá
+  // různé sítě (auto x pěšky) mají tutéž ulici dvakrát -> délka by byla nadsazená - při tažení se nepočítá
   const noKm = m.mixed || !!m.lod || dragging;
   for (let e = 0, ne = noKm ? 0 : ea.length; e < ne; e++) {
     if (eh && eh[e]) continue;
@@ -899,7 +899,7 @@ function renderInfo(tm) {
         `<td class="num">${km(cum)}</td></tr>`;
     }).join("");
   }
-  // vlevo dole jen doba výpočtu a kreslení; podrobnosti (stažená data, odjezdy, zastávky) v bublině
+  // vlevo dole jen doba výpočtu a kreslení - podrobnosti (stažená data, odjezdy, zastávky) v bublině
   const MB = (kb) => (kb / 1024).toLocaleString("cs-CZ", { maximumFractionDigits: 1 });
   let s;
   const more = [];
@@ -1034,7 +1034,7 @@ function joinParts(parts, inb) {   // úseky v pořadí cesty (do bodu se počí
            legs: P.flatMap((p, i) => i ? [{ sep: i }, ...p.legs] : p.legs) };
 }
 
-// Trasa přes všechny body: první úsek z bodu izochrony (stejné parametry; mimo dosah samostatně), další
+// Trasa přes všechny body: první úsek z bodu izochrony (stejné parametry - mimo dosah samostatně), další
 // úseky jako navigace - u MHD s odjezdem v čase příjezdu na předchozí bod (do bodu: příjezd v čase odjezdu dalšího).
 // kolečko načítání v červeném špendlíku cíle: hledá se trasa, nebo se při tažení cíle čeká na trasu
 // pro jeho aktuální polohu
@@ -1325,7 +1325,7 @@ function delPoint(k) {
   routePts.splice(+k, 1);
   if (!routePts.length) clearRoute(); else { routeData = null; computeRoute(); }
 }
-function clearOrigin() {   // × u bodu: pryč bod, izochrona i trasa (u více výpočtů jen bod aktivního)
+function clearOrigin() {   // x u bodu: pryč bod, izochrona i trasa (u více výpočtů jen bod aktivního)
   const ly = cur();
   ly.origin = null; ly.result = null; ly.key = "";
   if (routePts.length) clearRoute();
@@ -1359,7 +1359,7 @@ function pinSvg(fill, letter = "", w = 26) {
 // pěšky s krokem ~5 ms se tak při tažení neukáže, u MHD ano a zastaví se s výsledkem pro aktuální polohu.
 // Stejně pro cíl trasy (busy objekt routeSpin).
 const BUSY_DELAY = 150;
-function spinUpd(o, el) {   // o: { n: běžící výpočty, stale, on, t }; el(): prvek špendlíku
+function spinUpd(o, el) {   // o: { n: běžící výpočty, stale, on, t } - el(): prvek špendlíku
   const want = o.n > 0 || o.stale;
   if (want && !o.on && !o.t) {
     o.t = setTimeout(() => { o.t = 0; if (o.n > 0 || o.stale) { o.on = true; spinClass(o, el); } }, BUSY_DELAY);
@@ -1407,7 +1407,7 @@ function renderLayers() {
   const multi = layers.length > 1;
   $("layers").hidden = !multi;
   $("add-layer").disabled = layers.length >= LETTERS.length;
-  // záložky výpočtů (jako čipy v Google Mapách): písmeno, způsob; klik = upravit, × = odebrat
+  // záložky výpočtů (jako čipy v Google Mapách): písmeno, způsob - klik = upravit, x = odebrat
   $("layer-list").innerHTML = layers.map((ly, i) =>
     `<span class="tab${i === active ? " on" : ""}" data-i="${i}" title="${ly.origin ? `${ly.origin[0].toFixed(4)}, ${ly.origin[1].toFixed(4)}` : "bod zatím není - klikněte do mapy"}">` +
     `<span class="tag">${LETTERS[i]}</span>${svgI(ly.mode)}<span>${layerLabel(ly)}</span>` +
@@ -1415,7 +1415,7 @@ function renderLayers() {
   document.querySelectorAll("#combine button").forEach(b => b.setAttribute("aria-pressed", b.dataset.op === combineOp));
 }
 
-// "kdy": přepínač odjezd z bodu / příjezd do bodu; u MHD čas (výchozí teď, nebo HH:MM) a den
+// "kdy": přepínač odjezd z bodu / příjezd do bodu - u MHD čas (výchozí teď, nebo HH:MM) a den
 let timeNow = true, pickedHM = "08:00", nowHM = "08:00";
 const curHM = () => (timeNow ? nowHM : pickedHM);
 function renderWhen() {
@@ -1586,7 +1586,7 @@ map.on("click", e => {
     if (!cur().origin) { setOrigin(pf.p[0], pf.p[1]); return; }
     routePts = [pf.p]; routeData = null; computeRoute(); return;
   }
-  // klik na čáry dosahu = trasa sem; jinam = nový výchozí bod (stará trasa pryč). Trasa mimo dosah: pole „Kam?“
+  // klik na čáry dosahu = trasa sem - jinam = nový výchozí bod (stará trasa pryč). Trasa mimo dosah: pole "Kam?"
   if (cur().origin && data && timeAt(map.latLngToContainerPoint(e.latlng)) >= 0) {
     routePts = [p]; routeData = null; computeRoute(); return;
   }
@@ -1648,7 +1648,7 @@ $("now").addEventListener("click", () => {
   if (timeNow) return;
   timeNow = true; syncNow(); renderWhen(); saveHash(); run();
 });
-$("date").addEventListener("change", () => {   // jiný den: už ne „teď“ (čas zůstane aktuální)
+$("date").addEventListener("change", () => {   // jiný den: už ne "teď" (čas zůstane aktuální)
   if (timeNow) { timeNow = false; pickedHM = nowHM; renderWhen(); }
   saveHash(); prefetchTransit(); run();
 });
@@ -1658,7 +1658,7 @@ let POI = null, poiLoad = null;   // index míst (null = nenačteno, false = nen
 // symbolem (Material Icons). Hustota podle zoomu a důležitosti druhu, bez překrývání (důležitější
 // napřed), od zoomu 17 s názvem. Najetí ukáže název, klik vede trasu na místo (bez bodu: bod sem).
 const POI_MIN_Z = 15;
-const G = {   // symboly 24 × 24 (Material Icons, Apache 2.0)
+const G = {   // symboly 24 x 24 (Material Icons, Apache 2.0)
   food: "M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4z",
   cafe: "M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z",
   bar: "M21 5V3H3v2l8 9v5H6v2h12v-2h-5v-5l8-9zM7.43 7L5.66 5h12.69l-1.78 2H7.43z",
@@ -1836,7 +1836,7 @@ const poiInfo = (i) => ({ name: POI.names[i], label: POI.kinds[POI.kind[i]].labe
 // ------------------------------------------------------------------ hledání míst
 // Index z OSM (izochrony/pois.py: obchody, služby, turistické cíle, zastávky, ulice, obce) se stáhne při
 // prvním psaní do pole (data/pois.json.gz, pak z mezipaměti). Hledá se bez diakritiky podle začátků slov
-// názvu (i alternativních), druhu a jeho zkratek („OC“, „ZŠ“) a obce; řadí se podle shody v názvu,
+// názvu (i alternativních), druhu a jeho zkratek ("OC", "ZŠ") a obce - řadí se podle shody v názvu,
 // důležitosti druhu a vzdálenosti od středu mapy. Vybrané místo má v poli název místo souřadnic.
 const placeNames = new Map();   // "lat,lon" -> název vybraného místa
 const llKey = (p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
