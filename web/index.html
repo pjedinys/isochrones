@@ -186,6 +186,10 @@
   /* ploché špendlíky (bez stínu): výchozí bod modrý (u porovnání s písmenem), cíl trasy červený */
   .fpin { background: none; border: 0; cursor: grab; }
   .fpin svg { display: block; }
+  /* načítání: otáčející se oblouk v kolečku špendlíku (jen když výpočet trvá déle, viz BUSY_DELAY) */
+  svg .spin { display: none; }
+  .fpin.busy .spin { display: inline; transform-box: fill-box; transform-origin: center; animation: pinspin .9s linear infinite; }
+  @keyframes pinspin { to { transform: rotate(360deg); } }
   @media (max-width: 760px) {
     #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
     #panel { border-right: 0; border-bottom: 1px solid var(--line); max-height: 58vh; }
@@ -702,10 +706,14 @@ async function run(live = false) {
     await Promise.all(todo.map(async ly => {
       const key = keyOf(ly);
       const preview = live && dragging && ly.mode === "transit";
-      const r = await computeInWorker(queryOf(ly, T, preview), ly.id, single ? (pr) => {   // okolí hned, zbytek po dotažení dat
-        if (seq !== runSeq) return;
-        ly.result = pr; ly.key = ""; show();   // průběžný výsledek (stahuje se zbytek dat)
-      } : null, live);
+      layerBusy(ly, 1);
+      let r;
+      try {
+        r = await computeInWorker(queryOf(ly, T, preview), ly.id, single ? (pr) => {   // okolí hned, zbytek po dotažení dat
+          if (seq !== runSeq) return;
+          ly.result = pr; ly.key = ""; show();   // průběžný výsledek (stahuje se zbytek dat)
+        } : null, live);
+      } finally { layerBusy(ly, -1); }
       ly.result = r; ly.key = key; ly.preview = preview;
       if (r.meta.snapped && !dragging) {   // bod daleko od sítě: worker počítal z nejbližšího místa sítě
         const nm = placeNames.get(llKey(ly.origin));
@@ -981,12 +989,23 @@ function joinParts(parts, inb) {   // úseky v pořadí cesty (do bodu se počí
 
 // Trasa přes všechny body: první úsek z bodu izochrony (stejné parametry; mimo dosah samostatně), další
 // úseky jako navigace – u MHD s odjezdem v čase příjezdu na předchozí bod (do bodu: příjezd v čase odjezdu dalšího).
+function routeEndBusy(on) {   // kolečko načítání v červeném špendlíku cíle (hledá se trasa)
+  clearTimeout(routeBusyT);
+  const el = () => routeEnd && routeEnd.getElement();
+  if (!on) { if (el()) el().classList.remove("busy"); return; }
+  routeBusyT = setTimeout(() => { if (!routeDrag && el()) el().classList.add("busy"); }, BUSY_DELAY);
+}
 async function computeRoute() {
   const ly = cur();
   if (!ly.origin || !routePts.length) return;
-  const seq = ++routeSeq, inb = direction === "in", box = $("route");
+  const seq = ++routeSeq;
+  try { await computeRouteImpl(ly, seq); } finally { if (seq === routeSeq) routeEndBusy(false); }
+}
+async function computeRouteImpl(ly, seq) {
+  const inb = direction === "in", box = $("route");
   routeKey = keyOf(ly);
   saveHash(); renderPlaces(); renderModeTimes(); syncRouteMarkers();
+  routeEndBusy(true);
   box.hidden = false;
   if (routeData) { if (!routeDrag) box.classList.add("busy"); }   // při tažení bez blikání
   else box.innerHTML = `<div class="rhead"><span>Hledám trasu…</span></div>`;
@@ -1028,7 +1047,7 @@ function selectOption(i) {   // jiný spoj ze seznamu: bez přepočtu
 
 function clearRoute() {
   routeSeq++; routeData = routeFirst = null; routePts = []; pendingStop = false; routeKey = "";
-  routeLayer.clearLayers(); routePtLayer.clearLayers();
+  routeLayer.clearLayers(); routePtLayer.clearLayers(); routeEndBusy(false); routeEnd = null;
   $("route").hidden = true;
   modeTimes = { key: "", t: {} };
   renderPlaces(); renderModeTimes(); saveHash();
@@ -1094,16 +1113,18 @@ function drawRoute(r) {
 // Body trasy jako táhnutelné značky ve vlastní vrstvě (překreslení trasy je neruší): tažení přepočítává
 // trasu živě (vždy jen nejnovější poloha), puštění ji dopočítá i s časy ostatních způsobů.
 const routePtLayer = L.layerGroup().addTo(map);
-let routeDrag = false, routeBusy = false, routeAgain = false;
+let routeDrag = false, routeBusy = false, routeAgain = false, routeEnd = null, routeBusyT = 0;
 function syncRouteMarkers() {
   if (routeDrag) return;
   routePtLayer.clearLayers();
+  routeEnd = null;
   const inb = direction === "in", n = routePts.length;
   routePts.forEach((pt, k) => {
     const cls = k < n - 1 ? "via" : inb ? "start" : "end", sz = cls === "via" ? 12 : 14;
     const icon = cls === "end" ? pinIcon(PIN_RED)   // cíl trasy: červený špendlík
       : L.divIcon({ className: "rdot " + cls, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] });
     const m = L.marker(pt, { icon, draggable: true, keyboard: false, zIndexOffset: 500 }).addTo(routePtLayer);
+    if (cls === "end") routeEnd = m;
     if (cls === "via") m.bindTooltip(`zastávka ${inb ? n - 1 - k : k + 1}`);
     const at = (e) => { const q = e.target.getLatLng(); routePts[k] = [q.lat, q.lng]; };
     m.on("dragstart", () => { routeDrag = true; m.closeTooltip(); });
@@ -1272,7 +1293,21 @@ function pinSvg(fill, letter = "", w = 26) {
     `<path fill="${fill}" d="M13 0C5.8 0 0 5.8 0 13c0 3.5 1.6 6.9 3.7 10.2L13 38l9.3-14.8C24.4 19.9 26 16.5 26 13 26 5.8 20.2 0 13 0z"/>` +
     `<circle cx="13" cy="13" r="${r}" fill="#fff"/>` +
     (letter ? `<text x="13" y="17.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="${fill}" font-family="system-ui,sans-serif">${letter}</text>` : "") +
+    // oblouk načítání: v bílém kolečku barvou špendlíku, u písmena bíle kolem kolečka
+    `<circle class="spin" cx="13" cy="13" r="${letter ? 8.7 : 3.2}" fill="none" stroke="${letter ? "#fff" : fill}" ` +
+    `stroke-width="${letter ? 1.6 : 1.9}" stroke-linecap="round" pathLength="100" stroke-dasharray="62 38"/>` +
     `</svg>`;
+}
+// Kolečko načítání ve špendlíku: jen když výpočet (se stahováním dat) běží déle než BUSY_DELAY, aby rychlé
+// výpočty neblikaly; při tažení bodu se neukazuje.
+const BUSY_DELAY = 150;
+const pinBusyClass = (ly) => { const el = ly.marker && ly.marker.getElement(); if (el) el.classList.toggle("busy", !!ly.busyOn); };
+function layerBusy(ly, d) {
+  ly.busyN = Math.max(0, (ly.busyN || 0) + d);
+  clearTimeout(ly.busyT);
+  if (ly.busyN) {
+    if (!ly.busyOn) ly.busyT = setTimeout(() => { if (!dragging) { ly.busyOn = true; pinBusyClass(ly); } }, BUSY_DELAY);
+  } else { ly.busyOn = false; pinBusyClass(ly); }
 }
 const pinIcon = (fill, letter = "") => L.divIcon({ className: "fpin", html: pinSvg(fill, letter), iconSize: [26, 38], iconAnchor: [13, 37] });
 function syncMarkers() {
@@ -1296,6 +1331,7 @@ function syncMarkers() {
       ly.marker.on("click", () => activate(layers.indexOf(ly)));
     } else ly.marker.setLatLng(ly.origin);
     ly.marker.setIcon(pinIcon(i === active || !multi ? PIN_BLUE : PIN_BLUE_OFF, multi ? LETTERS[i] : ""));
+    pinBusyClass(ly);   // nová ikona: kolečko načítání zachovat
   });
 }
 
