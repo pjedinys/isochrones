@@ -7,7 +7,7 @@ Výpočet běží v prohlížeči (web/worker.js); tady se jen připraví data:
   site/data/<mode>/index.json            – dlaždice: [start, počet, x0, y0, x1, y1]
   site/data/<mode>/t<i>.bin.gz           – uzly a hrany jedné dlaždice (formát IT02)
   site/data/transit/stops.bin.gz         – napojení zastávek, pěší přestupy, kolo/auto k zastávce (TR03)
-  site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03; příznak 2 = druh dopravy vzorů)
+  site/data/transit/tt-YYYYMMDD.bin.gz   – jízdní řád jednoho dne (TT03; příznaky 2 druh dopravy, 4 linka, 8 zhuštěno)
 
 Dlaždice = listy kvadrantového stromu nad globálním Z-pořadím uzlů: uzly jedné
 dlaždice tvoří souvislý rozsah id, takže hrana míří na globální id a prohlížeč najde
@@ -362,16 +362,25 @@ def export_transit(region: str, ranks: dict, out: Path):
             raise RuntimeError(f"{day}: čas zastávky před začátkem spoje")
         # mezinárodní dálkové autobusy jedou přes 18 h -> takový den má časy v uint32
         wide = int(max(arr_off.max(), dep_off.max()) > 65535)
-        off_t = np.uint32 if wide else np.uint16
         flags = (tt.st_board.astype(np.uint8) | (tt.st_alight.astype(np.uint8) << 1))
         # druh dopravy vzoru (route_type: 2 = vlak) – kolo s sebou jen do vlaku
         pat_type = feed.route_type[tt.pat_route].astype(np.uint8)
+        # příznak 8 (zhuštěno, -45 % gz): délky vzorů místo ukazatelů, id zastávek u16, začátky spojů jako
+        # rozdíl od předchozího spoje vzoru, místo časů od začátku spoje jízdní doba úseku a stání;
+        # vše po bajtových rovinách. Příznak 4: linka vzoru (index do names.bin).
+        t0d = np.diff(np.r_[np.int64(0), t0_trip])
+        tstart = tt.pat_trip_ptr[:-1][trips_per > 0]
+        t0d[tstart] = t0_trip[tstart]
+        seg = arr_off.copy()
+        seg[1:] = arr_off[1:] - dep_off[:-1]
+        seg[first] = arr_off[first]
+        stop_t = np.uint16 if feed.n_stops < 65536 else np.uint32
         total += _gz(d / f"tt-{day:%Y%m%d}.bin.gz", [
-            b"TT03" + struct.pack("<IIIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr), wide | 2 | 4),
-            tt.pat_stop_ptr.astype(np.uint32).tobytes(), tt.pat_stops.astype(np.uint32).tobytes(),
-            tt.pat_trip_ptr.astype(np.uint32).tobytes(), t0_trip.astype(np.int32).tobytes(),
-            arr_off.astype(off_t).tobytes(), dep_off.astype(off_t).tobytes(), flags.tobytes(), pat_type.tobytes(),
-            tt.pat_route.astype(np.uint32).tobytes()])   # příznak 4: linka vzoru (index do names.bin)
+            b"TT03" + struct.pack("<IIIII", feed.n_stops, n_pat, tt.n_trips, len(tt.st_arr), wide | 2 | 4 | 8),
+            _planes(plen.astype(np.uint32)), _planes(tt.pat_stops.astype(stop_t)),
+            _planes(trips_per.astype(np.uint32)), _planes(t0d.astype(np.int32)),
+            _planes(seg.astype(np.int32)), _planes((dep_off - arr_off).astype(np.int32)), flags.tobytes(),
+            pat_type.tobytes(), _planes(tt.pat_route.astype(np.uint32))])
         dates.append(day.isoformat())
         day += dt.timedelta(days=1)
     print(f"  [transit] {feed.n_stops:,} zastávek, {len(dates)} dní, {total / 1e6:.1f} MB gz "

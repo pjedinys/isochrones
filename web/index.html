@@ -9,69 +9,107 @@
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
-    --accent: #1f5f8b; --accent-ink: #ffffff; --err: #b3261e;
+    --accent: #1f5f8b; --accent-ink: #ffffff; --accent-soft: #e4eef6; --err: #b3261e;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9c9b94; --line: #34342f;
-            --accent: #6fb0dd; --accent-ink: #0d1b26; --err: #f2b8b5; }
+            --accent: #6fb0dd; --accent-ink: #0d1b26; --accent-soft: #1c3341; --err: #f2b8b5; }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
     font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #app { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
-  #panel { background: var(--panel); border-right: 1px solid var(--line); padding: 16px; overflow-y: auto; }
+  #app { display: grid; grid-template-columns: 360px 1fr; height: 100%; }
+  #panel { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
   #map { height: 100%; }
-  h1 { font-size: 17px; margin: 0 0 2px; }
-  .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  .top { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+  .body { padding: 4px 14px 16px; }
+  #panel.folded .body { display: none; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  h1 { font-size: 16px; margin: 0; }
+  .icon { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; width: 30px; height: 30px; border-radius: 50%; }
+  .icon:hover, .swap:hover { background: var(--bg); }
   label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
   select, input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
     background: var(--bg); color: var(--ink); font: inherit; }
-  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-  .modes button { padding: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
-    color: var(--ink); font: inherit; cursor: pointer; }
-  .modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .modes button:disabled { opacity: .35; cursor: not-allowed; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  #transit-opts { display: none; }
-  #status { margin-top: 14px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  [hidden] { display: none !important; }
+  .modes { display: flex; gap: 2px; margin-bottom: 8px; }
+  .modes button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 4px;
+    border: 0; border-radius: 16px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+  .modes button svg { width: 22px; height: 22px; fill: currentColor; }
+  .modes button:hover { background: var(--bg); }
+  .modes button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .modes button:disabled { opacity: .3; cursor: not-allowed; }
+  .modes .mt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 8px; scrollbar-width: none; }
+  .chips button { flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
+    color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .places { position: relative; padding-right: 34px; }
+  .prow { position: relative; display: grid; grid-template-columns: 24px 1fr 20px; align-items: center; margin: 5px 0; }
+  .prow + .prow::before { content: ""; position: absolute; left: 11px; top: -15px; height: 20px; border-left: 2px dotted var(--muted); opacity: .6; }
+  .prow input { padding: 7px 9px; background: var(--bg); }
+  .prow.pick input { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .pdot { justify-self: center; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--muted); }
+  .pdot.end { width: 12px; height: 12px; border: 0; background: #e53935; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+  .pdot.via { width: 9px; height: 9px; border-color: #fb8c00; background: #fb8c00; }
+  .px { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 0; }
+  .swap { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%;
+    border: 0; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .swap svg { width: 22px; height: 22px; fill: currentColor; }
+  .when { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  .when .dt { flex: 1 0 100%; display: flex; gap: 6px; }
+  .when select { width: auto; flex: none; border-radius: 16px; padding: 5px 8px; font-size: 13px; font-weight: 600;
+    color: var(--accent); background: var(--panel); }
+  .when input { width: auto; flex: 1; min-width: 0; padding: 5px 7px; font-size: 13px; }
+  #status { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 16px; }
   #status.err { color: var(--err); }
   .warn { color: var(--err); margin-top: 6px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-  td { padding: 4px 2px; border-bottom: 1px solid var(--line); }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 3px 2px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; padding-left: 10px; }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
   .seg button { padding: 6px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
     color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
-  .seg.three { grid-template-columns: repeat(3, 1fr); }
-  .seg button:disabled { opacity: .35; cursor: not-allowed; }
   .seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .grad { height: 10px; border-radius: 5px; margin-top: 12px; }
+  .sect { margin-top: 10px; padding-top: 4px; }
+  .sect-h { font-weight: 600; font-size: 13px; margin-top: 8px; }
+  .grad { height: 10px; border-radius: 5px; margin-top: 4px; }
   .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted);
     font-variant-numeric: tabular-nums; margin-top: 3px; }
-  .total { font-size: 13px; margin-top: 8px; }
+  .total { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .sw { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: 3px; margin-right: 8px; }
-  .actions { display: flex; gap: 6px; margin-top: 12px; }
-  .actions button { flex: 1; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
-    color: var(--ink); font: inherit; cursor: pointer; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 14px; }
   .hint.tight { margin-top: 6px; }
-  .routebox { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
-  .routebox .sum { font-weight: 600; margin-bottom: 6px; }
-  .routebox ol { margin: 0; padding-left: 0; list-style: none; }
-  .routebox li { display: grid; grid-template-columns: 44px 1fr; gap: 6px; padding: 3px 0; border-top: 1px solid var(--line); }
-  .routebox li:first-child { border-top: 0; }
-  .routebox .tm { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .routebox .ln { display: inline-block; min-width: 22px; padding: 0 5px; border-radius: 4px; color: #fff; font-weight: 700;
-    text-align: center; margin-right: 4px; }
-  .routebox .x { float: right; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; }
-  .routebox .alt { display: flex; gap: 4px; margin: 6px 0; }
-  .routebox .alt button { flex: 1; padding: 3px 0; border: 1px solid var(--line); border-radius: 5px; background: var(--bg);
-    color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
-  .routebox .alt button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .routebox { margin: 6px -14px 0; font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  .routebox.busy { opacity: .55; }
+  .rhead { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px; font-weight: 600; }
+  .rhead .err { color: var(--err); font-weight: 400; }
+  .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 2px; }
+  .opt { display: block; width: 100%; text-align: left; padding: 9px 14px 9px 11px; border: 0; border-top: 1px solid var(--line);
+    border-left: 3px solid transparent; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+  .opt:hover { background: var(--bg); }
+  .opt.sel { background: var(--accent-soft); border-left-color: var(--accent); cursor: default; }
+  .opt .o1 { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .opt .o2 { margin-top: 5px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+  .opt .o3 { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .ln { display: inline-block; min-width: 22px; padding: 0 5px; border-radius: 4px; color: #fff; font-weight: 700; font-size: 12px;
+    text-align: center; line-height: 18px; white-space: nowrap; }
+  .wk { width: 16px; height: 16px; fill: var(--muted); vertical-align: -3px; }
+  .sep { color: var(--muted); font-size: 11px; padding: 0 1px; }
+  .legs { list-style: none; margin: 0; padding: 6px 14px 8px; background: var(--accent-soft); }
+  .legs li { display: grid; grid-template-columns: 40px 12px 1fr; gap: 8px; }
+  .legs .tm { color: var(--muted); font-variant-numeric: tabular-nums; padding: 3px 0; font-size: 12px; }
+  .legs .bar { justify-self: center; width: 5px; background: var(--c); border-radius: 3px; margin: 2px 0; }
+  .legs .bar.dots { width: 0; background: none; border-left: 3px dotted var(--c); }
+  .legs .bar.pt { width: 10px; height: 10px; border-radius: 50%; background: #fb8c00; align-self: center; margin: 0; }
+  .legs .tx { padding: 3px 0; }
+  .legs .mu { color: var(--muted); font-size: 12px; }
+  .routebox .hint { margin: 8px 14px 0; }
   .popbtn { display: block; width: 100%; margin: 4px 0; padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px;
     background: #fff; cursor: pointer; font: 13px system-ui, sans-serif; text-align: left; }
   .popbtn:hover { background: #eef4f9; }
-  #layers { display: none; }
+  #layers { margin-bottom: 8px; }
   .layer { display: grid; grid-template-columns: 22px auto 1fr 20px; gap: 8px; align-items: center; margin-top: 4px;
     padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-size: 13px; }
   .layer.on { border-color: var(--accent); }
@@ -81,94 +119,94 @@
   .layer.on .tag, .pin.on { background: var(--accent); color: var(--accent-ink); }
   .pin { box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .layer .where { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
-  .layer .x { border: 0; background: none; color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; padding: 0; }
+  .layer .x { font-size: 17px; }
+  #combine { margin-top: 6px; }
   .link { display: block; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px;
     padding: 6px 0 0; cursor: pointer; text-align: left; }
   .link:disabled { opacity: .4; cursor: default; }
+  #add-stop { padding: 0 0 0 24px; }
   .attr { font-size: 11px; color: var(--muted); margin-top: 18px; }
   .tiles-grey { filter: grayscale(1) contrast(.85) brightness(1.06); }
   @media (prefers-color-scheme: dark) { .tiles-grey { filter: grayscale(1) invert(1) contrast(.8) brightness(.9); } }
   #hover { position: absolute; z-index: 650; pointer-events: none; padding: 2px 7px; border-radius: 4px;
     background: rgba(20,20,20,.85); color: #fff; font-size: 12px; display: none; white-space: nowrap; }
+  .maplegend { background: var(--panel); color: var(--ink); padding: 6px 10px; border-radius: 8px; min-width: 170px; max-width: 250px;
+    box-shadow: 0 1px 5px rgba(0,0,0,.3); font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .maplegend table { font-size: 12px; }
+  .maplegend .lh { font-weight: 600; border-bottom: 0; padding-bottom: 2px; }
+  .maplegend:has(#legend:empty) { display: none; }
+  .callout-anchor { width: 0; height: 0; }
+  .callout { position: absolute; transform: translate(-50%, -50%); display: flex; gap: 4px; align-items: center; white-space: nowrap;
+    background: #fff; color: #1d1d1b; padding: 3px 7px; border-radius: 7px; box-shadow: 0 1px 4px rgba(0,0,0,.45);
+    font: 600 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .callout.alt { color: #5f6368; font-weight: 500; cursor: pointer; }
+  .callout .ln { font-size: 11px; line-height: 16px; min-width: 18px; }
   @media (max-width: 760px) {
-    #app { grid-template-columns: 1fr; grid-template-rows: auto 60vh; }
-    #panel { border-right: 0; border-bottom: 1px solid var(--line); }
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #panel { border-right: 0; border-bottom: 1px solid var(--line); max-height: 58vh; }
+    .maplegend { min-width: 0; padding: 4px 8px; }
+    .maplegend td.num { display: none; }
   }
 </style>
 </head>
 <body>
 <div id="app">
   <aside id="panel">
-    <h1>Izochrony ČR</h1>
-    <div class="sub">Kam se dostanete za daný čas – ulice obarvené podle času.</div>
-
-    <div id="layers">
-      <label>Výpočty – klikněte pro úpravu</label>
-      <div id="layer-list"></div>
-      <label>Ukázat místa dosažitelná</label>
-      <div class="seg" id="combine">
-        <button data-op="any" aria-pressed="true">aspoň jedním</button>
-        <button data-op="all" aria-pressed="false">všemi zároveň</button>
+    <div class="top">
+      <div class="head">
+        <h1>Izochrony ČR</h1>
+        <button id="fold" class="icon" title="Sbalit panel" aria-expanded="true">▲</button>
       </div>
-      <div class="hint tight" id="combine-hint"></div>
-    </div>
-
-    <label>Směr</label>
-    <div class="seg" id="direction">
-      <button data-d="out" aria-pressed="true" title="Kam se z bodu dostanete (odjezd)">z bodu</button>
-      <button data-d="in" aria-pressed="false" title="Odkud se do bodu dostanete (příjezd), např. kde bydlet, abyste byli v 8:00 v práci">do bodu</button>
-    </div>
-
-    <label id="mode-label">Způsob dopravy</label>
-    <div class="modes" id="modes">
-      <button data-mode="walk">Pěšky</button>
-      <button data-mode="bike">Kolo</button>
-      <button data-mode="car">Auto</button>
-      <button data-mode="transit">MHD</button>
-    </div>
-
-    <label for="minutes" id="minutes-label">Časy (minuty, oddělené čárkou)</label>
-    <input id="minutes" value="10, 20, 30">
-    <label>Barvy</label>
-    <div class="seg" id="colormode">
-      <button data-c="bands" aria-pressed="true">Pásma</button>
-      <button data-c="cont" aria-pressed="false">Plynule</button>
-    </div>
-
-    <div id="transit-opts">
-      <label>Na zastávku</label>
-      <div class="seg" id="access">
-        <button data-a="walk" aria-pressed="true">pěšky</button>
-        <button data-a="car" aria-pressed="false" title="Park and ride: autem ke stanici metra nebo vlaku, zaparkovat (3 min), dál MHD a pěšky">autem (P+R)</button>
+      <div id="layers" hidden>
+        <div id="layer-list"></div>
+        <div class="seg" id="combine">
+          <button data-op="any" aria-pressed="true" title="Místa dosažitelná aspoň jedním výpočtem">aspoň jedním</button>
+          <button data-op="all" aria-pressed="false" title="Místa dosažitelná všemi výpočty">všemi zároveň</button>
+        </div>
+        <div class="hint tight" id="combine-hint"></div>
+      </div>
+      <div class="modes" id="modes">
+        <button data-mode="walk" title="Pěšky"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="walk"/></svg><span class="mt">Pěšky</span></button>
+        <button data-mode="bike" title="Kolo"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="bike"/></svg><span class="mt">Kolo</span></button>
+        <button data-mode="car" title="Auto"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="car"/></svg><span class="mt">Auto</span></button>
+        <button data-mode="transit" title="MHD a vlaky"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="transit"/></svg><span class="mt">MHD</span></button>
+      </div>
+      <div class="chips" id="access" hidden>
+        <button data-a="walk" aria-pressed="true" title="Na zastávku pěšky">pěšky</button>
+        <button data-a="car" aria-pressed="false" title="Park and ride: autem ke stanici metra nebo vlaku, zaparkovat (3 min), dál MHD a pěšky">autem P+R</button>
         <button data-a="bike" aria-pressed="false" title="Bike and ride: kolem k zastávce, zamknout (1 min), dál MHD a pěšky">kolo nechat</button>
         <button data-a="bike_train" aria-pressed="false" title="Kolem k nádraží, vlakem s kolem (i s přestupy), od vlaku dál kolem">kolo do vlaku</button>
       </div>
-      <div class="row">
-        <div><label for="date">Datum</label><input id="date" type="date"></div>
-        <div><label for="time" id="time-label">Odjezd</label><input id="time" type="time" value="08:00"></div>
+      <div class="places">
+        <div id="place-rows"></div>
+        <button id="swap" class="swap" title="Prohodit začátek a konec" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="swap"/></svg></button>
       </div>
-      <label for="window">Okno odjezdů (min) – počítá se každý odjezd v něm</label>
-      <input id="window" type="number" value="10" min="0" max="120">
-      <label for="percentile">Spolehlivost</label>
-      <select id="percentile">
-        <option value="50" selected>medián (polovina odjezdů)</option>
-        <option value="80">80 % odjezdů</option>
-        <option value="100">všechny odjezdy (nejhorší případ)</option>
-        <option value="1">nejlepší odjezd</option>
-      </select>
-      <div class="hint" id="gtfs-note"></div>
+      <button id="add-stop" class="link" hidden>+ Přidat zastávku</button>
+      <div class="when">
+        <select id="when" title="Odjezd z bodu, nebo příjezd do bodu"></select>
+        <span class="dt" id="dt"><input id="date" type="date" title="Datum jízdních řádů"><input id="time" type="time" value="08:00"></span>
+      </div>
+      <div id="status"></div>
     </div>
-
-    <label for="coords" id="coords-label">Výchozí bod (klikněte do mapy, nebo „lat, lon“)</label>
-    <input id="coords" placeholder="50.0870, 14.4210">
-    <button id="add-layer" class="link">+ porovnat s jiným místem nebo způsobem</button>
-    <button id="share" class="link" title="Odkaz s výchozími body, způsoby dopravy, časy i výřezem mapy">Sdílet odkaz</button>
-
-    <div id="status"></div>
-    <div id="route" class="routebox" hidden></div>
-    <table id="legend"></table>
-    <div class="hint">Barva úseku = čas, za který se na jeho konec dostanete. Vše se počítá přímo v prohlížeči; data sítě se stahují jen pro okolí, kam se lze dostat, a pak zůstávají v mezipaměti.</div>
-    <div class="attr">Data © přispěvatelé OpenStreetMap (ODbL), jízdní řády © Ministerstvo dopravy (CIS JŘ), ROPID / PID a KORDIS JMK (otevřená data), výškopis a podklad © ČÚZK. <span id="built"></span></div>
+    <div class="body">
+      <div id="route" class="routebox" hidden></div>
+      <div class="sect">
+        <div class="sect-h">Izochrona</div>
+        <label for="minutes" id="minutes-label">Časy (minuty, oddělené čárkou)</label>
+        <input id="minutes" value="10, 20, 30">
+        <label>Barvy</label>
+        <div class="seg" id="colormode">
+          <button data-c="bands" aria-pressed="true">Pásma</button>
+          <button data-c="cont" aria-pressed="false">Plynule</button>
+        </div>
+        <div class="hint tight" id="info"></div>
+      </div>
+      <button id="add-layer" class="link">+ porovnat s jiným místem nebo způsobem</button>
+      <button id="share" class="link" title="Odkaz s body, způsoby dopravy, časy, trasou i výřezem mapy">Sdílet odkaz</button>
+      <div class="hint" id="gtfs-note"></div>
+      <div class="hint">Barva úseku = čas, za který se na jeho konec dostanete. Klik do dosažené oblasti nabídne trasu. Vše se počítá přímo v prohlížeči; data sítě se stahují jen pro okolí, kam se lze dostat, a pak zůstávají v mezipaměti.</div>
+      <div class="attr">Data © přispěvatelé OpenStreetMap (ODbL), jízdní řády © Ministerstvo dopravy (CIS JŘ), ROPID / PID a KORDIS JMK (otevřená data), výškopis a podklad © ČÚZK. Ikony Material Icons (Apache 2.0). <span id="built"></span></div>
+    </div>
   </aside>
   <div id="map"></div>
 </div>
@@ -252,6 +290,14 @@ const NetLayer = L.Layer.extend({
   },
 });
 const net = new NetLayer().addTo(map);
+const legendCtl = L.control({ position: "bottomleft" });   // legenda v mapě (jako měřítko), ne v panelu
+legendCtl.onAdd = () => {
+  const d = L.DomUtil.create("div", "maplegend");
+  d.innerHTML = '<table id="legend"></table>';
+  L.DomEvent.disableClickPropagation(d);
+  return d;
+};
+legendCtl.addTo(map);
 
 function bandOf(t) { for (let i = 0; i < cuts.length; i++) if (t <= cuts[i] * 60) return i; return -1; }
 
@@ -358,8 +404,15 @@ function layerLabel(ly) {
 // parametry, na kterých výsledek závisí (bez času – delší spočítaný dosah se dá oříznout)
 function keyOf(ly) {
   let k = `${direction}|${ly.mode}|${ly.origin}`;
-  if (ly.mode === "transit") k += `|${ly.access}|${$("date").value}|${$("time").value}|${$("window").value}|${$("percentile").value}`;
+  if (ly.mode === "transit") k += `|${ly.access}|${$("date").value}|${$("time").value}`;
   return k;
+}
+// MHD: okno odjezdů 10 min a medián pevně – v okně se počítá každý odjezd (rRAPTOR) a bere se obvyklý
+// čas; víc voleb v panelu nebylo potřeba
+const WINDOW_S = 600, PERCENTILE = 50;
+function transitParams() {
+  const [h, m] = $("time").value.split(":").map(Number);
+  return { date: $("date").value, depS: h * 3600 + m * 60, windowS: WINDOW_S, percentile: PERCENTILE };
 }
 function queryOf(ly, T) {
   const q = { lat: ly.origin[0], lon: ly.origin[1], mode: ly.mode, minutes: T, arrive: direction === "in" };
@@ -367,11 +420,7 @@ function queryOf(ly, T) {
     const b = map.getBounds(), [x0, y0] = toMerc(b.getWest(), b.getSouth()), [x1, y1] = toMerc(b.getEast(), b.getNorth());
     q.view = { x0, y0, x1, y1, z: map.getZoom() };
   }
-  if (ly.mode === "transit") {
-    const [h, m] = $("time").value.split(":").map(Number);
-    Object.assign(q, { date: $("date").value, depS: h * 3600 + m * 60, windowS: +$("window").value * 60,
-                       percentile: +$("percentile").value, access: ly.access });
-  }
+  if (ly.mode === "transit") Object.assign(q, transitParams(), { access: ly.access });
   return q;
 }
 const fresh = (ly, T) => ly.result && ly.key === keyOf(ly) && ly.result.budget >= T * 60;
@@ -426,7 +475,7 @@ function combineInWorker(rs, op) {   // spojení počítá worker (stránka mezi
 }
 async function show() {
   saveHash();
-  if (routePts.length && routeKey && routeKey !== keyOf(cur())) clearRoute();
+  if (routePts.length && routeKey !== keyOf(cur()) && !dragging) computeRoute();   // jiný bod / způsob / čas -> trasa znovu
   const rs = layers.filter(ly => ly.origin && ly.result).map(ly => ly.result);
   if (!rs.length) { data = null; net._reset(); $("legend").innerHTML = ""; return; }
   const t0 = performance.now(), seq = combineSeq + 1;
@@ -467,11 +516,18 @@ function transitInfo(m) {
 }
 
 // plynulá stupnice: 0 až nejdelší čas ve výřezu (mění se s posunem a přiblížením mapy)
+// nadpis legendy: co barva znamená – směr platí pro celou mapu (všechny výpočty počítají stejným směrem)
+function legendTitle() {
+  const inb = direction === "in", tr = layers.some(l => l.origin && l.mode === "transit");
+  let t = inb ? "Čas do bodu" : "Čas z bodu";
+  if (tr) t += inb ? ` (příjezd v ${$("time").value})` : timeNow ? " (odjezd teď)" : ` (odjezd v ${$("time").value})`;
+  return `<tr><td colspan="2" class="lh">${t}</td></tr>`;
+}
 function renderLegend() {
   if (colorMode !== "cont" || !data) return;
   const S = viewScale || cuts[cuts.length - 1], B = cuts[cuts.length - 1];
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => `<span>${Math.round(S * f)}</span>`).join("");
-  $("legend").innerHTML = `<tr><td><div class="grad" style="background:linear-gradient(to right,${CONT_STOPS.join(",")})"></div>` +
+  $("legend").innerHTML = legendTitle() + `<tr><td><div class="grad" style="background:linear-gradient(to right,${CONT_STOPS.join(",")})"></div>` +
     `<div class="ticks">${ticks}</div><div class="total">minuty, stupnice podle výřezu mapy (počítá se do ${B} min)</div></td></tr>`;
 }
 
@@ -492,7 +548,7 @@ function renderInfo(tm) {
     renderLegend();
   } else {
     let cum = 0;
-    $("legend").innerHTML = cuts.map((c, i) => {
+    $("legend").innerHTML = legendTitle() + cuts.map((c, i) => {
       cum += len[i];
       return `<tr><td><span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>do ${c} min</td>` +
         `<td class="num">${km(cum)}</td></tr>`;
@@ -511,16 +567,17 @@ function renderInfo(tm) {
     if (m.mode === "transit") s += transitInfo(m);
     if (m.arrive) s += " Barva = čas z místa do bodu.";
   }
-  setStatus(s);
+  setStatus("");
+  $("info").textContent = s;
   const all = m.combined ? m.layers : [m];
-  if (m.clipped) $("status").innerHTML += `<div class="warn">Dosah naráží na státní hranici – data jsou jen pro ČR.</div>`;
-  if (m.lod) $("status").innerHTML += `<div class="hint tight">Mimo okolí výchozího bodu jsou hlavní silnice; všechny ulice ` +
+  if (m.clipped) $("info").innerHTML += `<div class="warn">Dosah naráží na státní hranici – data jsou jen pro ČR.</div>`;
+  if (m.lod) $("info").innerHTML += `<div class="hint tight">Mimo okolí výchozího bodu jsou hlavní silnice; všechny ulice ` +
     `se ukážou při přiblížení (od zoomu ${m.lod.z}). Časy jsou přesné i tak.</div>`;
   all.forEach((lm, i) => {
     const who = m.combined ? `${LETTERS[i]}: ` : "";
-    if (lm.access_error) $("status").innerHTML += `<div class="warn">${who}${lm.access === "bike" ? "Kolo" : "Auto"}: ${lm.access_error} Počítá se jen pěšky.</div>`;
+    if (lm.access_error) $("info").innerHTML += `<div class="warn">${who}${lm.access === "bike" ? "Kolo" : "Auto"}: ${lm.access_error} Počítá se jen pěšky.</div>`;
     if (lm.mode === "transit" && lm.access_stops === 0)
-      $("status").innerHTML += `<div class="warn">${who}V pěším dosahu není žádná zastávka veřejné dopravy.</div>`;
+      $("info").innerHTML += `<div class="warn">${who}V pěším dosahu není žádná zastávka veřejné dopravy.</div>`;
   });
 }
 
@@ -553,131 +610,316 @@ map.on("mousemove", (ev) => {
 map.on("mouseout", () => { $("hover").style.display = "none"; });
 
 // ------------------------------------------------------------------ trasy
+// Body trasy: výchozí bod výpočtu (izochrony) a routePts. Z bodu jde cesta origin -> routePts[0] -> ...,
+// do bodu naopak ... -> routePts[0] -> origin (routePts se prodlužují od bodu izochrony dál).
 const routeLayer = L.layerGroup().addTo(map);
-let routeSeq = 0, routeKey = "", routeTarget = null, routeData = null, routeAlt = "mid";
-let routePts = [];   // body trasy po výchozím bodu (cíl a mezizastávky – navigace)
+let routeSeq = 0, routeKey = "", routeData = null, routeFirst = null, fitNext = false;
+let routePts = [], pendingStop = false, pickTarget = null, dragging = false;
+let modeTimes = { key: "", t: {} };   // časy trasy pro ostatní způsoby (ikony nahoře)
 const toWgs = (x, y) => [(2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * 180 / Math.PI, x / R * 180 / Math.PI];
 const ROAD_LABEL = { walk: "pěšky", bike: "kolem", car: "autem" };
+const MODE_NAME = { walk: "Pěšky", bike: "Kolo", car: "Auto", transit: "MHD" };
 const VEH_COLOR = { 0: "#c62828", 1: "#2e7d32", 2: "#283593", 3: "#1565c0", 11: "#6a1b9a", 7: "#6d4c41", 4: "#00838f" };
 const legColor = (l) => l.route ? (l.route.color ? "#" + l.route.color : VEH_COLOR[l.route.type] || "#455a64")
                                  : { walk: "#5f6b73", bike: "#1e88e5", car: "#1f5f8b" }[l.mode] || "#455a64";
-const hm = (s) => { s = Math.round(s / 60) * 60; return `${String(Math.floor(s / 3600) % 24).padStart(2, "0")}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`; };
-const mins = (s) => `${Math.max(1, Math.round(s / 60))} min`;
+const pad2 = (v) => String(v).padStart(2, "0");
+const hm = (s) => { s = Math.round(s / 60) * 60; return `${pad2(Math.floor(s / 3600) % 24)}:${pad2(Math.floor(s % 3600 / 60))}`; };
+const dur = (s) => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
 const kmTxt = (m) => m >= 1000 ? `${(m / 1000).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} km` : `${Math.round(m / 10) * 10} m`;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// Material Icons (Apache 2.0): directions_walk, directions_bike, directions_car, directions_bus, swap_vert
+const ICON = {
+  walk: "M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7",
+  bike: "M15.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM5 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5zm5.8-10l2.4-2.4.8.8c1.3 1.3 3 2.1 5.1 2.1V9c-1.5 0-2.7-.6-3.6-1.5l-1.9-1.9c-.5-.4-1-.6-1.6-.6s-1.1.2-1.4.6L7.8 8.4c-.4.4-.6.9-.6 1.4 0 .6.2 1.1.6 1.4L11 14v5h2v-6.2l-2.2-2.3zM19 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5z",
+  car: "M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z",
+  transit: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+  swap: "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z",
+};
+document.querySelectorAll("path[data-ic]").forEach(p => p.setAttribute("d", ICON[p.dataset.ic]));
+const svgI = (k) => `<svg class="wk" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+function inkOn(hex) {   // čitelné písmo na barvě linky (žlutá linka B -> tmavé)
+  const v = parseInt(hex.slice(1), 16), lum = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255;
+  return lum > 0.62 ? "#1d1d1b" : "#fff";
+}
+const badge = (l) => { const c = legColor(l); return `<span class="ln" style="background:${c};color:${inkOn(c)}">${esc(l.route.name)}</span>`; };
+const kmBetween = (a, b) => {
+  const r = Math.PI / 180, x = (b[1] - a[1]) * r * Math.cos((a[0] + b[0]) / 2 * r), y = (b[0] - a[0]) * r;
+  return Math.hypot(x, y) * 6371;
+};
 
 function routeMenu(ll) {
-  const div = document.createElement("div");
-  div.innerHTML = (routePts.length ? `<button class="popbtn" data-c="1">Pokračovat sem (další zastávka)</button>` : "") +
-    `<button class="popbtn" data-r="1">${routePts.length ? "Nová trasa sem" : "Trasa sem"}</button>` +
-    `<button class="popbtn" data-o="1">Výchozí bod sem</button>`;
+  const inb = direction === "in", div = document.createElement("div"), p = [ll.lat, ll.lng];
+  div.innerHTML = (routePts.length ? `<button class="popbtn" data-c="1">Přidat zastávku sem</button>` : "") +
+    `<button class="popbtn" data-r="1">${inb ? "Trasa odsud" : "Trasa sem"}${routePts.length ? " (nová)" : ""}</button>` +
+    `<button class="popbtn" data-o="1">${inb ? "Cílový bod sem" : "Výchozí bod sem"}</button>`;
   const pop = L.popup({ closeButton: false }).setLatLng(ll).setContent(div).openOn(map);
   const c = div.querySelector("[data-c]");
-  if (c) c.onclick = () => { map.closePopup(pop); routePts.push([ll.lat, ll.lng]); computeRoute(); };
-  div.querySelector("[data-r]").onclick = () => { map.closePopup(pop); showRoute([ll.lat, ll.lng]); };
-  div.querySelector("[data-o]").onclick = () => { map.closePopup(pop); clearRoute(); setOrigin(ll.lat, ll.lng); };
+  if (c) c.onclick = () => { map.closePopup(pop); routePts.push(p); computeRoute(); };
+  div.querySelector("[data-r]").onclick = () => { map.closePopup(pop); routePts = [p]; routeData = null; computeRoute(); };
+  div.querySelector("[data-o]").onclick = () => { map.closePopup(pop); setOrigin(p[0], p[1]); };
 }
 
-function routeInWorker(q, target) {
+function routeInWorker(q, target, chan = "route", low = false) {
   const id = ++reqId;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, quiet: true });
-    worker.postMessage({ id, q, chan: "route", cmd: "route", target });
+    worker.postMessage({ id, q, chan, cmd: "route", target, low });
   });
 }
 
-function showRoute(target, alt = routeAlt) {
-  routePts = [target]; routeAlt = alt;
-  return computeRoute();
+const pickOpt = (r, i) => { const o = r.options[i]; return { ...r, selected: i, legs: o.legs, depart: o.depart, arrive: o.arrive, total: o.arrive - o.depart }; };
+function joinParts(parts, inb) {   // úseky v pořadí cesty (do bodu se počítají od konce)
+  if (parts.length === 1) return parts[0];
+  const P = inb ? [...parts].reverse() : parts, a = P[0], b = P[P.length - 1];
+  const timed = a.depart !== undefined && b.arrive !== undefined;
+  return { kind: P.every(p => p.kind === "road") ? "road" : "transit", nav: true, parts: P,
+           total: timed ? b.arrive - a.depart : P.reduce((s, p) => s + p.total, 0), depart: a.depart, arrive: b.arrive,
+           legs: P.flatMap((p, i) => i ? [{ sep: i }, ...p.legs] : p.legs) };
 }
 
-// Trasa přes všechny body: první úsek z výchozího bodu podle výpočtu (u MHD zvolený odjezd z okna),
-// další úseky samostatně (navigace) – u MHD s odjezdem v čase příjezdu na předchozí bod.
+// Trasa přes všechny body: první úsek z bodu izochrony (stejné parametry; mimo dosah samostatně), další
+// úseky jako navigace – u MHD s odjezdem v čase příjezdu na předchozí bod (do bodu: příjezd v čase odjezdu dalšího).
 async function computeRoute() {
   const ly = cur();
   if (!ly.origin || !routePts.length) return;
-  const seq = ++routeSeq;
-  routeTarget = routePts[routePts.length - 1]; routeKey = keyOf(ly);
-  saveHash();
-  $("route").hidden = false;
-  $("route").innerHTML = "Hledám trasu…";
+  const seq = ++routeSeq, inb = direction === "in", box = $("route");
+  routeKey = keyOf(ly);
+  saveHash(); renderPlaces(); renderModeTimes();
+  box.hidden = false;
+  if (routeData) box.classList.add("busy");
+  else box.innerHTML = `<div class="rhead"><span>Hledám trasu…</span></div>`;
   try {
-    const q0 = queryOf(ly, cuts[cuts.length - 1]);
-    q0.alt = routeAlt;
-    const parts = [await routeInWorker(q0, routePts[0])];
+    const q0 = queryOf(ly, cuts.length ? cuts[cuts.length - 1] : 60);
+    const first = await routeInWorker(q0, routePts[0]);
+    const parts = [first.options ? pickOpt(first, 0) : first];
     for (let i = 1; i < routePts.length; i++) {
       if (seq !== routeSeq) return;
-      $("route").innerHTML = `Hledám trasu… (úsek ${i + 1} z ${routePts.length})`;
       const prev = parts[i - 1], q = { ...q0, nav: true, from: routePts[i - 1] };
-      if (q.mode === "transit") q.depS = Math.round(prev.arrive !== undefined ? prev.arrive : q0.depS + prev.total);
+      if (q.mode === "transit") {
+        q.depS = Math.round(inb ? (prev.depart !== undefined ? prev.depart : q0.depS - prev.total)
+                                : (prev.arrive !== undefined ? prev.arrive : q0.depS + prev.total));
+      }
       parts.push(await routeInWorker(q, routePts[i]));
     }
     if (seq !== routeSeq) return;
-    const r = parts.length === 1 ? parts[0] : {
-      kind: parts.every(p => p.kind === "road") ? "road" : "transit", nav: true, total: parts.reduce((a, p) => a + p.total, 0),
-      depart: parts[0].depart, arrive: parts[parts.length - 1].arrive, alts: parts[0].alts, parts,
-      legs: parts.flatMap((p, i) => i ? [{ sep: i }, ...p.legs] : p.legs),
-    };
-    routeData = r;
-    drawRoute(r);
-    describeRoute(r);
+    routeFirst = parts.length === 1 && first.options ? first : null;
+    routeData = joinParts(parts, inb);
+    box.classList.remove("busy");
+    drawRoute(routeData); describeRoute(routeData); updateModeTimes(routeData);
   } catch (e) {
-    if (seq !== routeSeq) return;
-    $("route").innerHTML = `<button class="x" title="Zavřít">×</button><span class="err">${e.message}</span>`;
-    $("route").querySelector(".x").onclick = clearRoute;
+    if (seq !== routeSeq || e.message === "superseded") return;
+    routeData = routeFirst = null;
+    routeLayer.clearLayers();
+    box.classList.remove("busy");
+    box.innerHTML = `<div class="rhead"><span class="err">${esc(e.message)}</span><button class="x" title="Zavřít">×</button></div>`;
+    box.querySelector(".x").onclick = clearRoute;
+    updateModeTimes(null);
   }
 }
 
+function selectOption(i) {   // jiný spoj ze seznamu: bez přepočtu
+  if (!routeFirst || !routeFirst.options[i]) return;
+  routeData = pickOpt(routeFirst, i);
+  drawRoute(routeData); describeRoute(routeData); updateModeTimes(routeData);
+}
+
 function clearRoute() {
-  routeSeq++; routeData = null; routeTarget = null; routePts = [];
+  routeSeq++; routeData = routeFirst = null; routePts = []; pendingStop = false; routeKey = "";
   routeLayer.clearLayers();
   $("route").hidden = true;
-  saveHash();
+  modeTimes = { key: "", t: {} };
+  renderPlaces(); renderModeTimes(); saveHash();
+}
+
+function midOf(legs) {   // místo pro popisek: polovina nejdelšího úseku
+  let best = null, bl = -1;
+  for (const l of legs) {
+    if (!l.line || l.line.length < 2) continue;
+    let len = 0;
+    for (let i = 1; i < l.line.length; i++) len += Math.hypot(l.line[i][0] - l.line[i - 1][0], l.line[i][1] - l.line[i - 1][1]);
+    if (len > bl) { bl = len; best = l.line; }
+  }
+  if (!best) return null;
+  let half = bl / 2;
+  for (let i = 1; i < best.length; i++) {
+    const [x0, y0] = best[i - 1], [x1, y1] = best[i], s = Math.hypot(x1 - x0, y1 - y0);
+    if (half <= s) { const f = s ? half / s : 0; return toWgs(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); }
+    half -= s;
+  }
+  return toWgs(...best[best.length - 1]);
+}
+const shapeOf = (o) => o.legs.map(l => l.route ? l.route.name : l.mode).join(">");
+function callout(ll, html, alt, onClick) {
+  const m = L.marker(ll, { icon: L.divIcon({ className: "callout-anchor", html: `<div class="callout${alt ? " alt" : ""}">${html}</div>`, iconSize: [0, 0] }),
+                           keyboard: false, zIndexOffset: alt ? 0 : 1000 }).addTo(routeLayer);
+  if (onClick) m.on("click", onClick);
 }
 
 function drawRoute(r) {
   routeLayer.clearLayers();
-  routePts.slice(0, -1).forEach((pt, i) => L.circleMarker(pt, { radius: 5, color: "#fff", weight: 2, fillColor: "#fb8c00",
-                                                               fillOpacity: 1 }).bindTooltip(`zastávka ${i + 1}`).addTo(routeLayer));
+  const inb = direction === "in", n = routePts.length, bounds = L.latLngBounds([]);
+  // jiné spoje šedě pod vybraným (jen tvarem odlišné), klik je vybere
+  if (r.options && !r.parts) {
+    const seen = new Set([shapeOf(r.options[r.selected])]);
+    r.options.forEach((o, i) => {
+      const sh = shapeOf(o);
+      if (seen.has(sh)) return;
+      seen.add(sh);
+      const pick = (e) => { L.DomEvent.stopPropagation(e); selectOption(i); };
+      for (const leg of o.legs) {
+        if (!leg.line || leg.line.length < 2) continue;
+        L.polyline(leg.line.map(([x, y]) => toWgs(x, y)), { color: "#8d969c", weight: 5, opacity: 0.6, bubblingMouseEvents: false })
+          .on("click", pick).addTo(routeLayer);
+      }
+      const mid = midOf(o.legs);
+      if (mid) callout(mid, dur(o.arrive - o.depart), true, pick);
+    });
+  }
   for (const leg of r.legs) {
     if (!leg.line || leg.line.length < 2) continue;
     const ll = leg.line.map(([x, y]) => toWgs(x, y)), walk = !leg.route && leg.mode === "walk";
+    ll.forEach(p => bounds.extend(p));
     L.polyline(ll, { color: "#ffffff", weight: walk ? 6 : 9, opacity: 0.9, interactive: false }).addTo(routeLayer);
     L.polyline(ll, { color: legColor(leg), weight: walk ? 4 : 6, opacity: 1, dashArray: walk ? "1 7" : null,
                      lineCap: "round", interactive: false }).addTo(routeLayer);
   }
-  const t = r.legs[r.legs.length - 1].line;
-  if (t && t.length) L.circleMarker(toWgs(...t[t.length - 1]), { radius: 6, color: "#fff", weight: 2, fillColor: "#e53935", fillOpacity: 1 }).addTo(routeLayer);
+  routePts.slice(0, -1).forEach((pt, j) => L.circleMarker(pt, { radius: 5, color: "#fff", weight: 2, fillColor: "#fb8c00", fillOpacity: 1 })
+    .bindTooltip(`zastávka ${inb ? n - 1 - j : j + 1}`).addTo(routeLayer));
+  const end = inb ? cur().origin : routePts[n - 1];
+  L.circleMarker(end, { radius: 6, color: "#fff", weight: 2, fillColor: "#e53935", fillOpacity: 1 }).addTo(routeLayer);
+  const mid = midOf(r.legs), rides = r.legs.filter(l => l.route);
+  if (mid) callout(mid, (rides.length ? rides.slice(0, 3).map(badge).join("") : svgI(r.legs[0].mode || "walk")) + dur(r.total), false);
+  if (fitNext && bounds.isValid()) { fitNext = false; map.fitBounds(bounds.pad(0.15)); }
 }
 
+function legRows(legs) {
+  return legs.map(l => {
+    if (l.sep) return `<li><span class="tm"></span><span class="bar pt"></span><span class="tx"><b>zastávka ${l.sep}</b></span></li>`;
+    const c = legColor(l);
+    if (l.route) {
+      return `<li><span class="tm">${hm(l.t0)}<br>${hm(l.t1)}</span><span class="bar" style="--c:${c}"></span><span class="tx">${badge(l)} ` +
+             `${esc(l.from)} → ${esc(l.to)}<br><span class="mu">${l.stops} zast. · ${dur(l.dur)}</span></span></li>`;
+    }
+    const what = ROAD_LABEL[l.mode] || l.mode;
+    return `<li><span class="tm">${l.t0 !== undefined ? hm(l.t0) : ""}</span><span class="bar dots" style="--c:${c}"></span>` +
+           `<span class="tx">${svgI(l.mode)} ${what} ${dur(l.dur)}${l.dist ? ` · ${kmTxt(l.dist)}` : ""}` +
+           `${l.to ? ` <span class="mu">→ ${esc(l.to)}</span>` : ""}</span></li>`;
+  }).join("");
+}
+function optRow(o, i, sel) {   // řádek spoje jako v Google Mapách: čas, délka, linky
+  const rides = o.legs.filter(l => l.route);
+  const icons = o.legs.filter(l => l.route || !rides.length || l.dur >= 150).map(l => l.route ? badge(l) : svgI(l.mode)).join('<span class="sep">›</span>');
+  const f = rides[0];
+  return `<button class="opt${i === sel ? " sel" : ""}" data-o="${i}"><div class="o1"><span>${hm(o.depart)} – ${hm(o.arrive)}</span>` +
+         `<span>${dur(o.arrive - o.depart)}</span></div><div class="o2">${icons}</div>` +
+         (f ? `<div class="o3">${hm(f.t0)} ${esc(f.from)}</div>` : "") + `</button>`;
+}
 function describeRoute(r) {
-  const box = $("route");
-  let h = `<button class="x" title="Zavřít trasu">×</button><div class="sum">Trasa: ${mins(r.total)}`;
+  const box = $("route"), inb = direction === "in";
+  let h = `<div class="rhead"><span>Trasa${r.parts ? ` přes ${r.parts.length - 1} ${r.parts.length === 2 ? "zastávku" : "zastávky"}` : ""}</span>` +
+          `<button class="x" title="Zavřít trasu">×</button></div>`;
   if (r.kind === "road") {
     const dist = r.legs.reduce((a, l) => a + (l.dist || 0), 0), L0 = r.legs.find(l => l.mode);
-    h += `, ${kmTxt(dist)} ${ROAD_LABEL[L0.mode] || ""}</div>`;
-    if (r.parts) h += "<ol>" + r.parts.map((p, i) => `<li><span class="tm">${i + 1}.</span><span>${i ? `zastávka ${i} → ` : ""}` +
-      `${i === r.parts.length - 1 ? "cíl" : `zastávka ${i + 1}`}: ${mins(p.total)}, ${kmTxt(p.legs[0].dist)}</span></li>`).join("") + "</ol>";
+    h += `<div class="opt sel"><div class="o1"><span>${svgI(L0.mode)} ${ROAD_LABEL[L0.mode] || ""}</span><span>${dur(r.total)}</span></div>` +
+         `<div class="o3">${kmTxt(dist)}</div></div>`;
+    if (r.parts) h += `<ol class="legs">${legRows(r.legs)}</ol>`;
   } else {
-    h += `${r.depart !== undefined ? `, odjezd ${hm(r.depart)}, příjezd ${hm(r.arrive)}` : ""}</div>`;
-    if (r.alts) {
-      h += `<div class="alt">` + [["best", "nejlepší odjezd"], ["mid", "obvyklý"], ["worst", "nejhorší"]]
-        .map(([k, t]) => `<button data-alt="${k}" aria-pressed="${k === routeAlt}">${t}</button>`).join("") + `</div>`;
+    if (r.options && !r.parts) {
+      h += r.options.map((o, i) => optRow(o, i, r.selected) + (i === r.selected ? `<ol class="legs">${legRows(r.legs)}</ol>` : "")).join("");
+    } else {
+      h += `<div class="opt sel"><div class="o1"><span>${hm(r.depart)} – ${hm(r.arrive)}</span><span>${dur(r.total)}</span></div></div>`;
+      h += `<ol class="legs">${legRows(r.legs)}</ol>`;
     }
-    h += "<ol>" + r.legs.map(l => {
-      if (l.sep) return `<li><span class="tm"></span><span><b>zastávka ${l.sep}</b></span></li>`;
-      if (l.route) {
-        return `<li><span class="tm">${hm(l.t0)}</span><span><span class="ln" style="background:${legColor(l)}">${l.route.name}</span>` +
-               `${l.from} → ${l.to} <span class="tm">(${l.stops} zast., ${hm(l.t1)})</span></span></li>`;
-      }
-      const what = { walk: "pěšky", bike: "kolem", car: "autem" }[l.mode] || l.mode;
-      return `<li><span class="tm">${l.t0 !== undefined ? hm(l.t0) : ""}</span><span>${what} ${mins(l.dur)}` +
-             `${l.dist ? `, ${kmTxt(l.dist)}` : ""}${l.to ? ` → ${l.to}` : ""}</span></li>`;
-    }).join("") + "</ol>";
+    const t = hm(transitParams().depS);
+    h += `<div class="hint tight">${inb ? `Spoje s příjezdem nejpozději v ${t}` : `Spoje s odjezdem od ${t}`}` +
+         `${r.options && !r.parts ? " (do hodiny)" : ""}.</div>`;
   }
-  h += `<div class="hint tight">Klikněte do mapy: další zastávka, nebo nová trasa.</div>`;
+  h += `<div class="hint tight">Klik do mapy přidá zastávku nebo založí novou trasu.</div>`;
   box.innerHTML = h;
   box.querySelector(".x").onclick = clearRoute;
-  box.querySelectorAll("[data-alt]").forEach(b => b.onclick = () => { routeAlt = b.dataset.alt; computeRoute(); });
+  box.querySelectorAll("[data-o]").forEach(b => b.onclick = () => selectOption(+b.dataset.o));
+}
+
+// časy pod ikonami způsobů: samostatná trasa pro každý způsob (nízká priorita – nový výpočet je přeskočí)
+const MAX_KM = { walk: 15, bike: 80 };
+function updateModeTimes(r) {
+  const ly = cur();
+  if (routePts.length !== 1 || !ly.origin) { modeTimes = { key: "", t: {} }; renderModeTimes(); return; }
+  const key = [direction, ly.origin, routePts[0], $("date").value, $("time").value, ly.mode === "transit" ? ly.access : "walk"].join("|");
+  if (modeTimes.key !== key) modeTimes = { key, t: {} };
+  modeTimes.t[ly.mode] = r ? r.total : null;
+  const km = kmBetween(ly.origin, routePts[0]);
+  for (const b of document.querySelectorAll("#modes button")) {
+    const m = b.dataset.mode;
+    if (b.disabled || m === ly.mode || modeTimes.t[m] !== undefined) continue;
+    if (km > (MAX_KM[m] || Infinity)) { modeTimes.t[m] = null; continue; }
+    const q = { lat: ly.origin[0], lon: ly.origin[1], mode: m, minutes: 60, nav: true, from: ly.origin, arrive: direction === "in" };
+    if (m === "transit") Object.assign(q, transitParams(), { access: ly.mode === "transit" ? ly.access : "walk" });
+    routeInWorker(q, routePts[0], "mt-" + m, true).then(res => {
+      if (modeTimes.key !== key) return;
+      modeTimes.t[m] = res.options ? res.options[0].arrive - res.options[0].depart : res.total;
+      renderModeTimes();
+    }, e => {
+      if (e.message === "superseded" || modeTimes.key !== key) return;
+      modeTimes.t[m] = null; renderModeTimes();
+    });
+  }
+  renderModeTimes();
+}
+function renderModeTimes() {
+  const on = routePts.length === 1;
+  document.querySelectorAll("#modes button").forEach(b => {
+    const m = b.dataset.mode, t = modeTimes.t[m];
+    b.querySelector(".mt").textContent = !on ? MODE_NAME[m] : t === undefined ? "…" : t === null ? "—" : dur(t);
+  });
+}
+
+// ------------------------------------------------------------------ body (výchozí bod, cíl, zastávky)
+function placeRows() {
+  const rows = [{ k: "o" }, ...routePts.map((_, j) => ({ k: String(j) }))];
+  if (pendingStop || !routePts.length) rows.push({ k: "new" });
+  return direction === "in" ? rows.reverse() : rows;
+}
+function renderPlaces() {
+  const rows = placeRows(), inb = direction === "in", n = rows.length, multi = layers.length > 1;
+  $("place-rows").innerHTML = rows.map((r, i) => {
+    const pt = r.k === "o" ? cur().origin : r.k === "new" ? null : routePts[+r.k];
+    const dot = i === n - 1 ? "end" : i === 0 ? "" : "via";
+    let ph = "";
+    if (r.k === "o") ph = (inb ? "Cílový bod" : "Výchozí bod") + (multi ? ` ${LETTERS[active]}` : "") + " – klikněte do mapy";
+    else if (r.k === "new") ph = routePts.length ? "Další zastávka – klikněte do mapy" : inb ? "Odkud? (trasa – klik do mapy)" : "Kam? (trasa – klik do mapy)";
+    const del = r.k !== "o" && (r.k !== "new" || routePts.length) ? `<button class="px" data-del="${r.k}" title="Odebrat">×</button>` : "<span></span>";
+    return `<div class="prow${pickTarget === r.k ? " pick" : ""}"><span class="pdot ${dot}"></span>` +
+           `<input data-k="${r.k}" value="${pt ? `${pt[0].toFixed(5)}, ${pt[1].toFixed(5)}` : ""}" placeholder="${ph}" ` +
+           `title="Souřadnice „lat, lon“, nebo klikněte sem a pak do mapy">${del}</div>`;
+  }).join("");
+  $("swap").hidden = !routePts.length || !cur().origin;
+  $("add-stop").hidden = !routePts.length || pendingStop;
+}
+function showCoords() {   // při tažení značky: jen hodnota pole
+  const o = cur().origin, inp = document.querySelector('#place-rows input[data-k="o"]');
+  if (inp) inp.value = o ? `${o[0].toFixed(5)}, ${o[1].toFixed(5)}` : "";
+}
+function parseLL(v) {
+  const m = String(v).match(/(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)/);
+  return m ? [+m[1], +m[2]] : null;
+}
+function setPoint(k, p) {
+  if (k === "o") { setOrigin(p[0], p[1]); return; }
+  if (k === "new") { routePts.push(p); pendingStop = false; } else routePts[+k] = p;
+  computeRoute();
+}
+function delPoint(k) {
+  if (k === "new") { pendingStop = false; renderPlaces(); return; }
+  routePts.splice(+k, 1);
+  if (!routePts.length) clearRoute(); else { routeData = null; computeRoute(); }
+}
+function swapPoints() {   // obrátit pořadí bodů: konec trasy se stane bodem izochrony
+  const ly = cur();
+  if (!ly.origin || !routePts.length) return;
+  const s = [ly.origin, ...routePts].reverse();
+  ly.origin = s[0]; routePts = s.slice(1); routeData = null; routeKey = "";
+  reflect(); run();
 }
 
 // ------------------------------------------------------------------ ovládání
@@ -687,12 +929,13 @@ function syncMarkers() {
     if (!ly.origin) { if (ly.marker) { ly.marker.remove(); ly.marker = null; } return; }
     if (!ly.marker) {
       ly.marker = L.marker(ly.origin, { draggable: true }).addTo(map);
+      ly.marker.on("dragstart", () => { dragging = true; });
       ly.marker.on("drag", e => {   // živě: data okolí už jsou načtená, výpočet trvá milisekundy
         const q = e.target.getLatLng(); ly.origin = [q.lat, q.lng];
         if (ly === cur()) showCoords();
         run(true);
       });
-      ly.marker.on("dragend", e => { const q = e.target.getLatLng(); ly.origin = [q.lat, q.lng]; renderLayers(); run(); });
+      ly.marker.on("dragend", e => { dragging = false; const q = e.target.getLatLng(); ly.origin = [q.lat, q.lng]; renderLayers(); run(); });
       ly.marker.on("click", () => activate(layers.indexOf(ly)));
     } else ly.marker.setLatLng(ly.origin);
     ly.marker.setIcon(multi ? L.divIcon({ className: "pin" + (i === active ? " on" : ""), html: LETTERS[i],
@@ -700,18 +943,10 @@ function syncMarkers() {
   });
 }
 
-function showCoords() {
-  const o = cur().origin;
-  $("coords").value = o ? `${o[0].toFixed(5)}, ${o[1].toFixed(5)}` : "";
-}
-
 function renderLayers() {
   saveHash();
   const multi = layers.length > 1;
-  $("layers").style.display = multi ? "block" : "none";
-  $("mode-label").textContent = multi ? `Způsob dopravy – výpočet ${LETTERS[active]}` : "Způsob dopravy";
-  const what = direction === "in" ? "Cílový bod" : "Výchozí bod";
-  $("coords-label").textContent = (multi ? `${what} ${LETTERS[active]}` : what) + " (klikněte do mapy, nebo „lat, lon“)";
+  $("layers").hidden = !multi;
   $("add-layer").textContent = multi ? "+ další výpočet" : "+ porovnat s jiným místem nebo způsobem";
   $("add-layer").disabled = layers.length >= LETTERS.length;
   $("layer-list").innerHTML = layers.map((ly, i) =>
@@ -724,22 +959,39 @@ function renderLayers() {
     : "Kam se dostanete ze všech výpočtů; barva podle nejpomalejšího.";
 }
 
-// ovládací prvky ukazují aktivní výpočet
-function reflect() {
-  const ly = cur(), inb = direction === "in";
-  document.querySelectorAll("#direction button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === direction));
-  $("time-label").textContent = inb ? "Příjezd do" : "Odjezd";
-  document.querySelectorAll("#access button").forEach(b => {   // "do bodu" zatím jen pěšky k zastávce
-    b.disabled = inb && b.dataset.a !== "walk";
-    b.title = b.disabled ? "Pro příjezd do bodu zatím jen pěšky" : (b.dataset.t || b.title);
-  });
-  document.querySelectorAll("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === ly.mode));
-  document.querySelectorAll("#access button").forEach(b => b.setAttribute("aria-pressed", b.dataset.a === ly.access));
-  $("transit-opts").style.display = ly.mode === "transit" ? "block" : "none";
-  showCoords(); renderLayers(); syncMarkers();
+// "kdy": u MHD odjezd teď / odjezd v / příjezd do, u ostatních jen z bodu / do bodu (čas nehraje roli)
+let timeNow = true;
+function renderWhen() {
+  const tr = cur().mode === "transit", sel = $("when");
+  const opts = tr ? [["now", "Odjezd teď"], ["dep", "Odjezd v…"], ["arr", "Příjezd do…"]]
+                  : [["now", "Z bodu (odjezd)"], ["arr", "Do bodu (příjezd)"]];
+  sel.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  sel.value = direction === "in" ? "arr" : (timeNow || !tr) ? "now" : "dep";
+  $("dt").hidden = !(tr && (direction === "in" || !timeNow));
+}
+const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+function syncNow() {   // teď: dnešní datum (mimo platnost řádů týž den v týdnu v platnosti) a čas
+  const d = new Date(), g = meta && meta.transit;
+  $("time").value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  let day = isoDay(d);
+  if (g && (day < g.from || day > g.to)) day = g.dates.find(x => new Date(x + "T12:00").getDay() === d.getDay()) || g.from;
+  if (g) $("date").value = day;
 }
 
-function activate(i) { if (i >= 0 && i < layers.length) { active = i; reflect(); } }
+// ovládací prvky ukazují aktivní výpočet
+function reflect() {
+  const ly = cur();
+  document.querySelectorAll("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === ly.mode));
+  document.querySelectorAll("#access button").forEach(b => b.setAttribute("aria-pressed", b.dataset.a === ly.access));
+  $("access").hidden = ly.mode !== "transit";
+  renderWhen(); renderPlaces(); renderLayers(); syncMarkers(); renderModeTimes();
+}
+
+function activate(i) {
+  if (i < 0 || i >= layers.length) return;
+  active = i; reflect();
+  if (routePts.length && routeKey !== keyOf(cur())) computeRoute();
+}
 
 function setMode(m, fetchNow = true) {
   cur().mode = m;
@@ -751,6 +1003,7 @@ function setMode(m, fetchNow = true) {
 
 function setOrigin(lat, lon) {
   cur().origin = [lat, lon];
+  if (timeNow && direction === "out") syncNow();
   reflect();
   run();
 }
@@ -772,15 +1025,15 @@ function removeLayer(i) {
 }
 
 // ------------------------------------------------------------------ odkaz se stavem (část za #)
-// t=časy, c=cont (plynulé barvy), op=all (zároveň), d/h/w/p = datum, odjezd, okno, spolehlivost MHD,
-// v=střed a zoom mapy, L=výpočty "způsob[.kolo|.auto]:lat,lon" oddělené středníkem, a=aktivní výpočet
+// t=časy, c=cont (plynulé barvy), op=all (zároveň), dir=in (do bodu), d/h = datum a čas MHD (h=now: teď),
+// v=střed a zoom mapy, L=výpočty "způsob[.kolo|.auto]:lat,lon" oddělené středníkem, a=aktivní výpočet, rt=body trasy
 function stateHash() {
   const kv = [["t", $("minutes").value.replace(/\s+/g, "")]];
   if (direction === "in") kv.push(["dir", "in"]);
   if (colorMode === "cont") kv.push(["c", "cont"]);
   if (layers.length > 1 && combineOp === "all") kv.push(["op", "all"]);
   if (layers.some(l => l.mode === "transit"))
-    kv.push(["d", $("date").value], ["h", $("time").value], ["w", $("window").value], ["p", $("percentile").value]);
+    kv.push(...(timeNow && direction === "out" ? [["h", "now"]] : [["d", $("date").value], ["h", $("time").value]]));
   const c = map.getCenter();
   kv.push(["v", `${c.lat.toFixed(5)},${c.lng.toFixed(5)},${map.getZoom()}`]);
   kv.push(["L", layers.map(l => l.mode + (l.mode === "transit" && l.access !== "walk" ? "." + l.access : "") +
@@ -817,13 +1070,16 @@ function applyHash(available) {
   if (P.has("t")) $("minutes").value = P.get("t").split(",").join(", ");
   combineOp = P.get("op") === "all" ? "all" : "any";
   direction = P.get("dir") === "in" ? "in" : "out";
+  // starší odkazy nesou i okno odjezdů a spolehlivost (w, p) – teď pevně 10 min a medián
+  const hh = P.get("h") || "";
+  timeNow = hh === "now" || !hh;
+  if (/^\d\d:\d\d$/.test(hh)) $("time").value = hh;
   const d = P.get("d");
-  if (d && (!meta.transit || (d >= meta.transit.from && d <= meta.transit.to))) $("date").value = d;
-  else if (d) setTimeout(() => $("status").insertAdjacentHTML("beforeend",
-    `<div class="warn">Datum z odkazu (${d}) je mimo platnost jízdních řádů – použito ${$("date").value}.</div>`), 0);
-  if (/^\d\d:\d\d$/.test(P.get("h") || "")) $("time").value = P.get("h");
-  if (P.has("w")) $("window").value = +P.get("w") || 0;
-  if ([...$("percentile").options].some(o => o.value === P.get("p"))) $("percentile").value = P.get("p");
+  if (!timeNow && d) {
+    if (!meta.transit || (d >= meta.transit.from && d <= meta.transit.to)) $("date").value = d;
+    else setTimeout(() => $("status").insertAdjacentHTML("beforeend",
+      `<div class="warn">Datum z odkazu (${esc(d)}) je mimo platnost jízdních řádů – použito ${$("date").value}.</div>`), 0);
+  }
   routePts = (P.get("rt") || "").split(";").filter(Boolean).map(t => t.split(",").map(Number))
     .filter(p => p.length === 2 && p.every(Number.isFinite));
   const v = (P.get("v") || "").split(",").map(Number);
@@ -839,14 +1095,14 @@ async function init() {
   document.querySelectorAll("#modes button").forEach(b => { b.disabled = !modes.includes(b.dataset.mode); });
   const g = meta.transit;
   if (g) {
-    const today = new Date().toISOString().slice(0, 10);
     $("date").min = g.from; $("date").max = g.to;
-    $("date").value = today >= g.from && today <= g.to ? today : g.from;
     $("gtfs-note").textContent = `Jízdní řády: ${g.area}, platné ${g.from} – ${g.to}.`;
   }
+  syncNow();
   $("built").textContent = `Data z ${meta.built.slice(0, 10)}.`;
   layers = [newLayer()];
   if (applyHash(modes)) {   // odkaz se stavem
+    if (timeNow) syncNow();
     reflect();
     if (layers.some(l => l.mode === "transit")) worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value });
     hashReady = true;
@@ -862,12 +1118,16 @@ async function init() {
 window.addEventListener("hashchange", () => {   // ručně upravený nebo vložený odkaz
   if (location.hash === stateHash()) return;
   const modes = [...document.querySelectorAll("#modes button")].filter(b => !b.disabled).map(b => b.dataset.mode);
-  if (applyHash(modes)) { reflect(); run(); }
+  routeData = null;
+  if (applyHash(modes)) { if (timeNow) syncNow(); reflect(); run(); if (!routePts.length) clearRoute(); }
 });
 
 map.on("click", e => {
-  if (routePts.length || (data && timeAt(map.latLngToContainerPoint(e.latlng)) >= 0)) { routeMenu(e.latlng); return; }
-  setOrigin(e.latlng.lat, e.latlng.lng);
+  const p = [e.latlng.lat, e.latlng.lng];
+  if (pickTarget !== null) { const k = pickTarget; pickTarget = null; setPoint(k, p); return; }   // vybrané pole -> sem
+  if (pendingStop) { routePts.push(p); pendingStop = false; computeRoute(); return; }
+  if (cur().origin && (routePts.length || (data && timeAt(map.latLngToContainerPoint(e.latlng)) >= 0))) { routeMenu(e.latlng); return; }
+  setOrigin(p[0], p[1]);
 });
 map.on("moveend", () => {
   const z = map.getZoom();
@@ -905,17 +1165,58 @@ function setColorMode(c) {
 }
 document.querySelectorAll("#colormode button").forEach(b => b.addEventListener("click", () => setColorMode(b.dataset.c)));
 try { if (localStorage.getItem("izochrony.colorMode") === "cont") setColorMode("cont"); } catch (e) { /* bez úložiště */ }
-["date", "time", "window", "percentile"].forEach(id => $(id).addEventListener("change", () => run()));
+$("when").addEventListener("change", () => {
+  const v = $("when").value;
+  direction = v === "arr" ? "in" : "out";
+  if (v !== "arr" && cur().mode === "transit") timeNow = v === "now";
+  if (direction === "out" && timeNow) syncNow();
+  routeData = null;
+  reflect(); run();
+});
+["date", "time"].forEach(id => $(id).addEventListener("change", () => {
+  if (direction === "out") timeNow = false;
+  renderWhen(); run();
+}));
 $("date").addEventListener("change", () => worker.postMessage({ cmd: "prefetch", what: "transit", date: $("date").value }));
-$("coords").addEventListener("change", () => {
-  const m = $("coords").value.match(/(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)/);
-  if (m) { map.setView([+m[1], +m[2]], Math.max(map.getZoom(), 13)); setOrigin(+m[1], +m[2]); }
+const placeBox = $("place-rows");
+placeBox.addEventListener("focusin", e => {   // pole s fokusem: další klik do mapy ho vyplní
+  const k = e.target.dataset && e.target.dataset.k;
+  if (k === undefined) return;
+  pickTarget = k;
+  placeBox.querySelectorAll(".prow").forEach(r => r.classList.toggle("pick", r.contains(e.target)));
+});
+placeBox.addEventListener("change", e => {
+  const k = e.target.dataset && e.target.dataset.k;
+  if (k === undefined) return;
+  pickTarget = null;
+  const p = parseLL(e.target.value);
+  if (!p) { renderPlaces(); return; }
+  if (k === "o") map.setView(p, Math.max(map.getZoom(), 13)); else fitNext = true;
+  setPoint(k, p);
+});
+placeBox.addEventListener("click", e => { const x = e.target.closest("[data-del]"); if (x) delPoint(x.dataset.del); });
+$("panel").addEventListener("mousedown", e => {
+  if (e.target.closest("#place-rows input")) return;
+  pickTarget = null;
+  placeBox.querySelectorAll(".prow.pick").forEach(r => r.classList.remove("pick"));
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || (pickTarget === null && !pendingStop)) return;
+  pickTarget = null; pendingStop = false; renderPlaces();
+});
+$("add-stop").addEventListener("click", () => {
+  pendingStop = true; renderPlaces();
+  const inp = placeBox.querySelector('input[data-k="new"]');
+  if (inp) inp.focus();
+});
+$("swap").addEventListener("click", swapPoints);
+$("fold").addEventListener("click", () => {
+  const f = $("panel").classList.toggle("folded");
+  $("fold").textContent = f ? "▼" : "▲";
+  $("fold").title = f ? "Rozbalit panel" : "Sbalit panel";
+  $("fold").setAttribute("aria-expanded", String(!f));
 });
 $("add-layer").addEventListener("click", addLayer);
-document.querySelectorAll("#access button").forEach(b => { b.dataset.t = b.title; });
-document.querySelectorAll("#direction button").forEach(b => b.addEventListener("click", () => {
-  direction = b.dataset.d; reflect(); run();
-}));
 $("share").addEventListener("click", async () => {
   try { history.replaceState(null, "", stateHash()); } catch (e) { /* jen adresa */ }
   try {
@@ -937,5 +1238,6 @@ document.querySelectorAll("#combine button").forEach(b => b.addEventListener("cl
 }));
 init();
 </script>
+
 </body>
 </html>

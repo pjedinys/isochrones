@@ -21,8 +21,11 @@ const out = [];
 for (const q of queries) {
   const rev = await E.compute({ ...q, arrive: true, view: "all" }, () => {});
   const nReal = rev.a.nt.length - (rev.meta.draw_only_nodes || 0);
+  // u MHD s autem/kolem jsou ve výsledku dvě sítě: kontroluje se pěší část (bod na rychlostní silnici,
+  // kde se nedá začít, by dopředný výpočet z bodu nespravedlivě znevýhodnil)
+  const first = q.mode === "transit" && rev.parts.length > 1 ? rev.parts[0].nodes : 0;
   const cand = [];
-  for (let i = 0; i < nReal; i++) if (rev.a.nt[i] !== 65535 && rev.a.nt[i] > 120) cand.push(i);
+  for (let i = first; i < nReal; i++) if (rev.a.nt[i] !== 65535 && rev.a.nt[i] > 120) cand.push(i);
   const n = q.samples || 12, step = Math.max(1, Math.floor(cand.length / n));
   let checked = 0, bad = 0, maxd = 0;
   if (q.mode !== "transit") {
@@ -47,7 +50,7 @@ for (const q of queries) {
     for (let k = 0; k < cand.length && checked < n; k += step) {
       const i = cand[k], T = rev.a.nt[i];
       const [lon, lat] = toWgs(rev.a.nx[i] + rev.origin[0], rev.a.ny[i] + rev.origin[1]);
-      const f = await E.compute({ ...q, lat, lon, arrive: false, depS: q.depS - T, windowS: 0, probes: [[q.lat, q.lon]] }, () => {});
+      const f = await E.compute({ ...q, lat, lon, arrive: false, depS: q.depS - T, windowS: 0, minutes: q.minutes + 5, probes: [[q.lat, q.lon]] }, () => {});
       const ft = f.meta.probes[0] * 60;
       checked++;
       maxd = Math.max(maxd, ft - T);

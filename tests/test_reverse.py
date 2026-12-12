@@ -23,8 +23,11 @@ def test_reverse_matches_forward():
                {"lat": 50.08755, "lon": 14.42115, "mode": "car", "minutes": 25}]
     if "transit" in meta:
         day = meta["transit"]["dates"][min(3, len(meta["transit"]["dates"]) - 1)]
-        queries.append({"lat": 50.08755, "lon": 14.42115, "mode": "transit", "minutes": 40, "date": day,
-                        "depS": 8 * 3600, "windowS": 0, "percentile": 50, "samples": 10})
+        base = {"mode": "transit", "minutes": 40, "date": day, "depS": 8 * 3600, "windowS": 0, "percentile": 50,
+                "samples": 10}
+        queries += [{**base, "lat": 50.08755, "lon": 14.42115},
+                    {**base, "lat": 50.08755, "lon": 14.42115, "access": "car"},
+                    {**base, "lat": 49.1951, "lon": 16.6068, "access": "bike_train", "minutes": 50}]
     res = subprocess.run(["node", str(C.ROOT / "tests" / "rev_check.mjs"), str(SITE), json.dumps(queries)],
                          capture_output=True, text=True, check=True, timeout=900)
     for q, r in zip(queries, json.loads(res.stdout)):

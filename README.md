@@ -12,9 +12,9 @@ slouží jako referenční implementace, se kterou se výpočet v prohlížeči 
 | auto  | OSM | `maxspeed` (nebo výchozí pro třídu silnice) × koeficient provozu (0,60 do 50 km/h, 0,75 do 90, 0,88 nad), +12 s na semafor, jednosměrky, zákazy odbočení (`type=restriction` přes uzel); na dálnici se nelze připojit z boku |
 | MHD   | CIS JŘ (celá ČR) + GTFS PID + IDS JMK + OSM | range RAPTOR, každý odjezd v okně (max. 4 přestupy), docházka a odchod po pěší síti, pěší přestupy do 6 min, 60 s rezerva na přestup (u vlaků min. přestupní doba z GTFS), +90 s na nástupiště metra |
 
-U MHD se počítá každý odjezd v okně (výchozí 10 minut = 10 odjezdů po minutě; delší okno
-po 2–4 min, nejvýš 30 odjezdů) a v každém místě se vezme zvolený percentil (medián).
-Izochrona tak nezávisí na tom, jestli zrovna jede spoj.
+U MHD se počítá každý odjezd v 10minutovém okně (10 odjezdů po minutě) a v každém místě se vezme
+medián. Izochrona tak nezávisí na tom, jestli zrovna jede spoj. Okno a percentil jsou pevné (panel je
+nenabízí); výchozí čas je „teď“ (mimo platnost jízdních řádů týž den v týdnu v platnosti).
 
 ## Instalace a spuštění
 
@@ -51,16 +51,23 @@ přesné i tak – počítá se nad jádrem sítě (viz níže).
 **Směr „z bodu / do bodu“**: „do bodu“ počítá, odkud se do bodu dostanete (u MHD s příjezdem do
 zvoleného času, např. kde bydlet, abyste byli v 8:00 v práci). Silniční sítě obráceně po hranách
 (obrácené hrany dlaždice si prohlížeč sestaví sám, z jiných dlaždic má tabulku vjezdů), MHD
-nad jízdním řádem s obráceným časem (RAPTOR pak počítá nejpozdější odjezd). Kombinace MHD
-s kolem/autem zatím jen pro směr „z bodu“.
+nad jízdním řádem s obráceným časem (RAPTOR pak počítá nejpozdější odjezd). Totéž pro MHD s autem
+(P+R), s kolem (B+R) i kolem ve vlaku: obrácená docházka je odchod od zastávky v obrácené síti
+auta/kola (`tests/test_reverse.py`). Směr platí pro celou mapu najednou – všechny výpočty (vrstvy)
+i jejich spojení počítají stejným směrem, legenda v mapě ho uvádí („Čas do bodu, příjezd v 8:00“).
 
-**Trasy a navigace**: klik do dosažené oblasti nabídne „Trasa sem“ – auto/kolo/pěšky nejkratší
-cesta po ulicích (zkratky jádra se rozbalí dotažením detailu), MHD konkrétní spoje (linky, zastávky,
-časy; i s kolem/autem k zastávce a kolem ve vlaku) pro nejlepší, obvyklý (zvolený percentil) nebo
-nejhorší odjezd z okna. U zobrazené trasy klik do mapy přidá další zastávku (navigace A → B přes
-zastávky); další úseky se hledají samostatně – auto a kolo přes jádro s dotahováním dlaždic směrem
-k cíli (dolní mez jako A*), MHD s odjezdem v čase příjezdu na předchozí bod. Čas trasy = čas izochrony
-v cíli (`tests/test_routes.py`). Trasa MHD pro směr „do bodu“ zatím není.
+**Trasy a navigace** (panel podle Google Map: ikony způsobů s časy, pole Odkud/Kam s prohozením,
+„+ Přidat zastávku“, „Odjezd teď / Odjezd v… / Příjezd do…“): klik do dosažené oblasti nabídne
+„Trasa sem“, cíl jde zadat i souřadnicemi nebo klikem do pole a pak do mapy. Auto/kolo/pěšky nejkratší
+cesta po ulicích (zkratky jádra se rozbalí dotažením detailu), MHD seznam různých spojů do hodiny
+(odjezd–příjezd, délka, linky; i s kolem/autem k zastávce a kolem ve vlaku), klik vybere jiný; v mapě
+jsou ostatní spoje šedě s délkou v popisku. „Do bodu“ ukáže spoje s příjezdem nejpozději v zadaný čas
+(nejpozdější odjezd první) a mezizastávky se řetězí od cíle pozpátku. Cíl mimo izochronu se hledá
+samostatně. Další úseky přes zastávky – auto a kolo přes jádro s dotahováním dlaždic směrem k cíli
+(dolní mez jako A*), MHD s odjezdem v čase příjezdu na předchozí bod (do bodu: s příjezdem v čase
+odjezdu dalšího úseku). Pod ikonami způsobů jsou časy téže trasy pro ostatní způsoby (samostatné
+hledání s nízkou prioritou – každý nový výpočet je předběhne; pěšky do 15 km, kolem do 80 km).
+Čas trasy = čas izochrony v cíli, i pro „do bodu“ (`tests/test_routes.py`).
 
 **Plynulé barvy bez časového limitu**: počítá se do štědré meze (auto 5 h, kolo 3 h, pěšky a MHD 2 h),
 stupnice barev se přizpůsobí nejdelšímu času ve výřezu mapy.
@@ -68,8 +75,7 @@ stupnice barev se přizpůsobí nejdelšímu času ve výřezu mapy.
 **Sdílení**: adresa stránky nese celý stav (výpočty, způsoby, body, časy, barvy, jízdní řád, výřez
 mapy) a průběžně se aktualizuje; „Sdílet odkaz“ ji zkopíruje.
 
-**MHD s kolem nebo autem**: v panelu MHD „Na zastávku: pěšky / autem (P+R) / kolo nechat / kolo do
-vlaku“. Kolo nechat: kolem k libovolné zastávce (+1 min zamknout), dál MHD a pěšky. Autem ke stanicím
+**MHD s kolem nebo autem**: u MHD volba „pěšky / autem P+R / kolo nechat / kolo do vlaku“. Kolo nechat: kolem k libovolné zastávce (+1 min zamknout), dál MHD a pěšky. Autem ke stanicím
 metra a vlaku (+3 min zaparkovat). Kolo do vlaku: kolem k nádraží, jen vlaky (kolo s sebou, i přestupy)
 a od vlaku dál kolem – odchod se počítá po síti pro kolo. Mapa ukazuje i dosah kolem/autem rovnou.
 
@@ -112,7 +118,7 @@ vzdálenosti `čas × vmax` (u MHD i kolem dosažených zastávek) a drží je v
 | `<mód>/t<i>.bin.gz?v=<verze>` | `IT02`: souřadnice (int32, EPSG:3857), stupně, cíle hran (rozdíl id), časy (0,1 s), souřadnice cílů mimo dlaždici, bit „nekreslit“ pro souběžné čáry, u auta třída silnice, u chůze úseky osy ulice |
 | `car/c<i>.bin.gz?v=<verze>` | `CT01`: jádro dlaždice – uzly jádra, hrany (přímé s třídou / zkratky), souřadnice cílů mimo dlaždici |
 | `transit/stops.bin.gz` | `TR03`: napojení zastávek na pěší síť, rezervy na přestup, pěší přestupy, napojení na síť kola a auta (B+R, P+R) |
-| `transit/tt-YYYYMMDD.bin.gz` | `TT03`: jízdní řád dne pro RAPTOR (vzory, spoje, časy od začátku spoje) |
+| `transit/tt-YYYYMMDD.bin.gz` | `TT03`: jízdní řád dne pro RAPTOR – vzory, spoje, jízdní doby úseků a stání; příznak 8 = délky místo ukazatelů, id zastávek u16, začátky spojů jako rozdíly, vše po bajtových rovinách (−45 %: všední den 2,2 → 1,2 MB) |
 
 Formáty zapisuje `izochrony/export.py` a čte `web/worker.js`.
 
@@ -160,8 +166,7 @@ Výpočet s daty už v paměti (Staroměstské nám.) a objem dat při prvním d
 | auto 30 min | ~20 ms | 1,5 MB |
 | auto 60 min, Brno | ~40 ms | 2,5 MB |
 | auto 2 h (celá ČR) | ~180 ms | 8,1 MB |
-| MHD 60 min, 10 odjezdů (každá minuta okna) | ~270 ms | 1,8–4,7 MB |
-| MHD 60 min, 30 odjezdů (okno 30 min) | ~560 ms | |
+| MHD 60 min, 10 odjezdů (každá minuta okna) | ~270–400 ms | do 4,5 MB (jízdní řád dne 1,2 MB, dřív 2,2; zastávky 1,6 MB; zbytek pěší síť) |
 | MHD + kolo / auto (P+R) 60 min | ~480 / ~360 ms | +2–8 MB |
 | spojení dvou výpočtů (auto 60 min × MHD 60 min, 400 tis. uzlů) | ~250 ms (nebo) / ~165 ms (zároveň) | |
 
