@@ -35,7 +35,7 @@
   .icon:hover { background: var(--bg); }
   label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
   select, input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
-    background: var(--bg); color: var(--ink); font: inherit; }
+    background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; }   /* písmo: 16 nadpis, 13 ovládání a text, 12 popisky a vedlejší text */
   [hidden] { display: none !important; }
   .modes { display: flex; gap: 2px; margin-bottom: 8px; }
   .modes button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 4px;
@@ -61,7 +61,7 @@
   .pdot svg { width: 13px; height: 19px; }
   .pdot.start { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--muted); }
   .pdot.via { width: 9px; height: 9px; border-radius: 50%; background: #fb8c00; }
-  .px { justify-self: center; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 0; }
+  .px { justify-self: center; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0; }
   /* našeptávač míst pod polem (OSM: obchody, služby, zastávky, ulice, obce) */
   .sugg { position: absolute; left: 26px; right: 24px; z-index: 1200; background: var(--panel); border: 1px solid var(--line);
     border-radius: 8px; overflow: hidden; }
@@ -113,7 +113,7 @@
   .routebox.busy { opacity: .55; }
   .rhead { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px; font-weight: 600; }
   .rhead .err { color: var(--err); font-weight: 400; }
-  .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 2px; }
+  .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
   .opt { display: block; width: 100%; text-align: left; padding: 9px 14px 9px 11px; border: 0; border-top: 1px solid var(--line);
     border-left: 3px solid transparent; background: none; color: var(--ink); font: inherit; cursor: pointer; }
   .opt:hover { background: var(--bg); }
@@ -126,7 +126,7 @@
   .wk { width: 16px; height: 16px; fill: var(--muted); vertical-align: -3px; }
   .ride { display: inline-flex; align-items: center; gap: 1px; white-space: nowrap; vertical-align: middle; }
   .vi { width: 16px; height: 16px; fill: currentColor; flex: none; }
-  .sep { color: var(--muted); font-size: 11px; padding: 0 1px; }
+  .sep { color: var(--muted); font-size: 12px; padding: 0 1px; }
   .legs { list-style: none; margin: 0; padding: 6px 14px 8px; background: var(--accent-soft); }
   .legs li { display: grid; grid-template-columns: 40px 12px 1fr; gap: 8px; }
   .legs .tm { color: var(--muted); font-variant-numeric: tabular-nums; padding: 3px 0; font-size: 12px; }
@@ -139,7 +139,6 @@
 
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   #combine { margin-bottom: 8px; }
-  #combine button { padding: 4px 0; font-size: 12px; }
   .tab { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 3px; border: 1px solid var(--line); border-radius: 16px;
     background: var(--panel); color: var(--ink); font-size: 13px; cursor: pointer; }
   .tab.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -151,7 +150,7 @@
   .tab.on .tag, .pin.on { background: var(--accent); color: var(--accent-ink); }
   .tabs .rbtn { width: 30px; height: 30px; }
   .foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); }
-  #info { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+  #info { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
   .rbtn { flex: none; position: relative; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid var(--line);
     background: var(--panel); color: var(--accent); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
   .rbtn svg { width: 18px; height: 18px; fill: currentColor; }
