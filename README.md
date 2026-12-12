@@ -40,7 +40,8 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   od zoomu 12. Podklad je ortofoto ČÚZK s popisky ČÚZK (obce, části obcí, řeky, ulice od zoomu 16)
   vykreslenými přes ArcGIS `export` na celý výřez.
 - **Panel podle Google Map**: ikony způsobů s časem trasy, pole Odkud/Kam s prohozením,
-  „+ Přidat zastávku“, „Odjezd teď / Odjezd v… / Příjezd do…“. U MHD výběr „pěšky / autem P+R /
+  „+ Přidat zastávku“, přepínač „Odjezd / Příjezd“ a u MHD čas (výchozí „teď“, nebo HH:MM z nabídky
+  či napsaný) s dnem. U MHD výběr „pěšky / autem P+R /
   kolo nechat / kolo do vlaku“. Okno odjezdů (10 min) a medián jsou pevné.
 - **Klik do mapy** = cíl trasy (první klik dá výchozí bod; ten se přesouvá tažením značky, nebo
   klikem do jeho pole a do mapy). Bod daleko od sítě se sám přesune na nejbližší místo sítě.

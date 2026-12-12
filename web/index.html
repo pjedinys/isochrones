@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Izochrony ČR</title>
+<title>Izochrony</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -50,8 +50,9 @@
   .chips button { flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
     color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
   .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .places { position: relative; padding-right: 34px; }
-  .prow { position: relative; display: grid; grid-template-columns: 24px 1fr 20px; align-items: center; margin: 5px 0; }
+  .places { position: relative; }
+  .places.swap-on { padding-right: 34px; }   /* místo pro tlačítko prohození, jen když je vidět */
+  .prow { position: relative; display: grid; grid-template-columns: 24px 1fr auto; gap: 2px; align-items: center; margin: 5px 0; }
   .prow + .prow::before { content: ""; position: absolute; left: 11px; top: -15px; height: 20px; border-left: 2px dotted var(--muted); opacity: .6; }
   .prow input { padding: 7px 9px; background: var(--bg); }
   .prow.pick input { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -62,8 +63,9 @@
   .swap { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%;
     border: 0; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
   .swap svg { width: 22px; height: 22px; fill: currentColor; }
-  .when { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
-  .when .dt { flex: 1 0 100%; display: flex; gap: 6px; }
+  .when { margin-top: 8px; }
+  .when .dt { display: flex; gap: 6px; margin-top: 6px; }
+  .when .dt input { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
   .when select { width: auto; flex: none; border-radius: 16px; padding: 5px 8px; font-size: 13px; font-weight: 600;
     color: var(--accent); background: var(--panel); }
   .when input { width: auto; flex: 1; min-width: 0; padding: 5px 7px; font-size: 13px; }
@@ -201,8 +203,15 @@
       </div>
       <button id="add-stop" class="link" hidden>+ Přidat zastávku</button>
       <div class="when">
-        <select id="when" title="Odjezd z bodu, nebo příjezd do bodu"></select>
-        <span class="dt" id="dt"><input id="date" type="date" title="Datum jízdních řádů"><input id="time" type="time" value="08:00"></span>
+        <div class="seg" id="dir">
+          <button data-d="out" aria-pressed="true" title="Kam se z bodu dostanete (odjezd z bodu)">Odjezd</button>
+          <button data-d="in" aria-pressed="false" title="Odkud se do bodu dostanete (příjezd do bodu)">Příjezd</button>
+        </div>
+        <span class="dt" id="dt">
+          <input id="time" list="times" value="teď" autocomplete="off" spellcheck="false" aria-label="Čas" title="Čas odjezdu nebo příjezdu: teď, nebo HH:MM">
+          <input id="date" type="date" title="Datum jízdních řádů" hidden>
+        </span>
+        <datalist id="times"></datalist>
       </div>
       <div id="status"></div>
     </div>
@@ -462,14 +471,14 @@ function layerLabel(ly) {
 // parametry, na kterých výsledek závisí (bez času – delší spočítaný dosah se dá oříznout)
 function keyOf(ly) {
   let k = `${direction}|${ly.mode}|${ly.origin}`;
-  if (ly.mode === "transit") k += `|${ly.access}|${$("date").value}|${$("time").value}`;
+  if (ly.mode === "transit") k += `|${ly.access}|${$("date").value}|${curHM()}`;
   return k;
 }
 // MHD: okno odjezdů 10 min a medián pevně – v okně se počítá každý odjezd (rRAPTOR) a bere se obvyklý
 // čas; víc voleb v panelu nebylo potřeba
 const WINDOW_S = 600, PERCENTILE = 50;
 function transitParams() {
-  const [h, m] = $("time").value.split(":").map(Number);
+  const [h, m] = curHM().split(":").map(Number);
   return { date: $("date").value, depS: h * 3600 + m * 60, windowS: WINDOW_S, percentile: PERCENTILE };
 }
 function queryOf(ly, T) {
@@ -488,7 +497,7 @@ async function run(live = false) {
   if (live && busy) { again = true; return; }   // při tažení počítat jen nejnovější polohu
   cuts = readCuts();
   const ready = layers.filter(ly => ly.origin);
-  if (!ready.length) { setStatus("Klikněte do mapy pro výběr výchozího bodu."); return; }
+  if (!ready.length) { setStatus(""); return; }
   if (!cuts.length) { setStatus("Zadejte aspoň jeden čas.", true); return; }
   const T = cuts[cuts.length - 1];
   for (const ly of ready) {
@@ -580,7 +589,7 @@ function transitInfo(m) {
 function legendTitle() {
   const inb = direction === "in", tr = layers.some(l => l.origin && l.mode === "transit");
   let t = inb ? "Čas do bodu" : "Čas z bodu";
-  if (tr) t += inb ? ` (příjezd v ${$("time").value})` : timeNow ? " (odjezd teď)" : ` (odjezd v ${$("time").value})`;
+  if (tr) t += timeNow ? (inb ? " (příjezd teď)" : " (odjezd teď)") : ` (${inb ? "příjezd" : "odjezd"} v ${curHM()})`;
   return `<tr><td colspan="2" class="lh">${t}</td></tr>`;
 }
 function renderLegend() {
@@ -890,7 +899,7 @@ const MAX_KM = { walk: 15, bike: 80 };
 function updateModeTimes(r) {
   const ly = cur();
   if (routePts.length !== 1 || !ly.origin) { modeTimes = { key: "", t: {} }; renderModeTimes(); return; }
-  const key = [direction, ly.origin, routePts[0], $("date").value, $("time").value, ly.mode === "transit" ? ly.access : "walk"].join("|");
+  const key = [direction, ly.origin, routePts[0], $("date").value, curHM(), ly.mode === "transit" ? ly.access : "walk"].join("|");
   if (modeTimes.key !== key) modeTimes = { key, t: {} };
   modeTimes.t[ly.mode] = r ? r.total : null;
   const km = kmBetween(ly.origin, routePts[0]);
@@ -934,12 +943,13 @@ function renderPlaces() {
     if (r.k === "o") ph = (inb ? "Cílový bod" : "Výchozí bod") + (multi ? ` ${LETTERS[active]}` : "") + " – klikněte do mapy";
     else if (r.k === "new") ph = routePts.length ? "Další zastávka – klikněte do mapy" : inb ? "Odkud? (trasa – klik do mapy)" : "Kam? (trasa – klik do mapy)";
     const can = r.k === "o" ? !!pt : r.k !== "new" || routePts.length;
-    const del = can ? `<button class="px" data-del="${r.k}" title="${r.k === "o" ? "Vyčistit mapu" : "Odebrat"}">×</button>` : "<span></span>";
+    const del = can ? `<button class="px" data-del="${r.k}" title="${r.k === "o" ? "Vyčistit mapu" : "Odebrat"}">×</button>` : "";
     return `<div class="prow${pickTarget === r.k ? " pick" : ""}"><span class="pdot ${dot}"></span>` +
            `<input data-k="${r.k}" value="${pt ? `${pt[0].toFixed(5)}, ${pt[1].toFixed(5)}` : ""}" placeholder="${ph}" ` +
            `title="Souřadnice „lat, lon“, nebo klikněte sem a pak do mapy">${del}</div>`;
   }).join("");
   $("swap").hidden = !routePts.length || !cur().origin;
+  $("swap").parentElement.classList.toggle("swap-on", !$("swap").hidden);
   $("add-stop").hidden = !routePts.length || pendingStop;
 }
 function showCoords() {   // při tažení značky: jen hodnota pole
@@ -966,7 +976,7 @@ function clearOrigin() {   // × u bodu: pryč bod, izochrona i trasa (u více v
   ly.origin = null; ly.result = null; ly.key = "";
   if (routePts.length) clearRoute();
   reflect(); show();
-  if (!layers.some(l => l.origin)) setStatus("Klikněte do mapy pro výběr výchozího bodu.");
+  if (!layers.some(l => l.origin)) setStatus("");
 }
 function swapPoints() {   // obrátit pořadí bodů: konec trasy se stane bodem izochrony
   const ly = cur();
@@ -1014,20 +1024,21 @@ function renderLayers() {
   document.querySelectorAll("#combine button").forEach(b => b.setAttribute("aria-pressed", b.dataset.op === combineOp));
 }
 
-// "kdy": u MHD odjezd teď / odjezd v / příjezd do, u ostatních jen z bodu / do bodu (čas nehraje roli)
-let timeNow = true;
+// "kdy": přepínač odjezd z bodu / příjezd do bodu; u MHD čas (výchozí teď, nebo HH:MM) a den
+let timeNow = true, pickedHM = "08:00", nowHM = "08:00";
+const curHM = () => (timeNow ? nowHM : pickedHM);
 function renderWhen() {
-  const tr = cur().mode === "transit", sel = $("when");
-  const opts = tr ? [["now", "Odjezd teď"], ["dep", "Odjezd v…"], ["arr", "Příjezd do…"]]
-                  : [["now", "Z bodu (odjezd)"], ["arr", "Do bodu (příjezd)"]];
-  sel.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
-  sel.value = direction === "in" ? "arr" : (timeNow || !tr) ? "now" : "dep";
-  $("dt").hidden = !(tr && (direction === "in" || !timeNow));
+  document.querySelectorAll("#dir button").forEach(b => b.setAttribute("aria-pressed", b.dataset.d === direction));
+  $("dt").hidden = cur().mode !== "transit";   // silnice na čase nezávisí
+  if (document.activeElement !== $("time")) $("time").value = timeNow ? "teď" : pickedHM;
+  $("date").hidden = timeNow;
 }
+$("times").innerHTML = ["teď", ...Array.from({ length: 48 }, (_, i) => `${pad2(i >> 1)}:${i & 1 ? "30" : "00"}`)]
+  .map(v => `<option value="${v}">`).join("");
 const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 function syncNow() {   // teď: dnešní datum (mimo platnost řádů týž den v týdnu v platnosti) a čas
   const d = new Date(), g = meta && meta.transit;
-  $("time").value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  nowHM = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   let day = isoDay(d);
   if (g && (day < g.from || day > g.to)) day = g.dates.find(x => new Date(x + "T12:00").getDay() === d.getDay()) || g.from;
   if (g) $("date").value = day;
@@ -1058,7 +1069,7 @@ function setMode(m, fetchNow = true) {
 
 function setOrigin(lat, lon) {
   cur().origin = [lat, lon];
-  if (timeNow && direction === "out") syncNow();
+  if (timeNow) syncNow();
   reflect();
   run();
 }
@@ -1089,7 +1100,7 @@ function stateHash() {
   if (colorMode === "cont") kv.push(["c", "cont"]);
   if (layers.length > 1 && combineOp === "all") kv.push(["op", "all"]);
   if (layers.some(l => l.mode === "transit"))
-    kv.push(...(timeNow && direction === "out" ? [["h", "now"]] : [["d", $("date").value], ["h", $("time").value]]));
+    kv.push(...(timeNow ? [["h", "now"]] : [["d", $("date").value], ["h", pickedHM]]));
   const c = map.getCenter();
   kv.push(["v", `${c.lat.toFixed(5)},${c.lng.toFixed(5)},${map.getZoom()}`]);
   kv.push(["L", layers.map(l => l.mode + (l.mode === "transit" && l.access !== "walk" ? "." + l.access : "") +
@@ -1129,7 +1140,7 @@ function applyHash(available) {
   // starší odkazy nesou i okno odjezdů a spolehlivost (w, p) – teď pevně 10 min a medián
   const hh = P.get("h") || "";
   timeNow = hh === "now" || !hh;
-  if (/^\d\d:\d\d$/.test(hh)) $("time").value = hh;
+  if (/^\d\d:\d\d$/.test(hh)) pickedHM = hh;
   const d = P.get("d");
   if (!timeNow && d) {
     if (!meta.transit || (d >= meta.transit.from && d <= meta.transit.to)) $("date").value = d;
@@ -1165,7 +1176,6 @@ async function init() {
   }
   try { const a = localStorage.getItem("izochrony.access"); if (["bike", "car", "bike_train"].includes(a)) layers[0].access = a; } catch (e) { /* bez úložiště */ }
   setMode(modes.includes("walk") ? "walk" : modes[0], false);
-  setStatus("Klikněte do mapy pro výběr výchozího bodu.");
   hashReady = true;
 }
 window.addEventListener("hashchange", () => {   // ručně upravený nebo vložený odkaz
@@ -1218,19 +1228,35 @@ function setColorMode(c) {
 }
 document.querySelectorAll("#colormode button").forEach(b => b.addEventListener("click", () => setColorMode(b.dataset.c)));
 try { if (localStorage.getItem("izochrony.colorMode") === "cont") setColorMode("cont"); } catch (e) { /* bez úložiště */ }
-$("when").addEventListener("change", () => {
-  const v = $("when").value;
-  direction = v === "arr" ? "in" : "out";
-  if (v !== "arr" && cur().mode === "transit") timeNow = v === "now";
-  if (direction === "out" && timeNow) syncNow();
+document.querySelectorAll("#dir button").forEach(b => b.addEventListener("click", () => {
+  if (direction === b.dataset.d) return;
+  direction = b.dataset.d;
+  if (timeNow) syncNow();
   routeData = null;
   reflect(); run();
-});
-["date", "time"].forEach(id => $(id).addEventListener("change", () => {
-  if (direction === "out") timeNow = false;
-  renderWhen(); run();
 }));
-$("date").addEventListener("change", () => prefetchTransit());
+// čas: "teď" (i "ted", prázdné), nebo 8, 8:15, 0815…; nabídka (datalist) ukáže při fokusu všechno
+function parseHM(v) {
+  v = String(v).trim().toLowerCase();
+  if (!v || /^(te[dď]|now)$/.test(v)) return "now";
+  const m = v.match(/^(\d{1,2})(?:[:.]?(\d{2}))?$/);
+  return m && +m[1] < 30 && +(m[2] || 0) < 60 ? `${pad2(+m[1])}:${pad2(+(m[2] || 0))}` : null;
+}
+function applyTime(v) {
+  const t = parseHM(v);
+  if (t === "now") { timeNow = true; syncNow(); } else if (t) { timeNow = false; pickedHM = t; }
+  $("time").value = timeNow ? "teď" : pickedHM;
+  renderWhen(); saveHash();
+  if (t) run();
+}
+const timeIn = $("time");
+timeIn.addEventListener("focus", () => { timeIn.dataset.prev = timeIn.value; timeIn.value = ""; });
+timeIn.addEventListener("blur", () => { if (!timeIn.value.trim()) timeIn.value = timeIn.dataset.prev || "teď"; });
+timeIn.addEventListener("change", () => applyTime(timeIn.value));
+timeIn.addEventListener("input", () => {   // výběr z nabídky platí hned
+  if ([...$("times").options].some(o => o.value === timeIn.value)) { applyTime(timeIn.value); timeIn.blur(); }
+});
+$("date").addEventListener("change", () => { prefetchTransit(); run(); });
 const placeBox = $("place-rows");
 placeBox.addEventListener("focusin", e => {   // pole s fokusem: další klik do mapy ho vyplní
   const k = e.target.dataset && e.target.dataset.k;
