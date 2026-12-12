@@ -56,7 +56,11 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   důležitosti a vzdálenosti od středu mapy. Vybrané místo je v poli názvem.
 - **Klik na čáry dosahu** = trasa sem (kurzor nad nimi ukazuje), **klik jinam** = nový výchozí bod
   (stará trasa zmizí). Cíl i zastávky trasy jdou táhnout, trasa se přepočítává živě. Při tažení
-  výchozího bodu u MHD se počítá jen jeden odjezd (rychlejší odezva), plně po puštění. Cíl
+  výchozího bodu aplikace měří délku kroku (výpočet + kreslení) pro dané nastavení a počítá, jen když se
+  ukazatel za dobu kroku posune nanejvýš o ~40 px – jinak by výsledek byl zastaralý dřív, než se ukáže,
+  a spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví (pěšky s krokem ~5 ms se počítá každý
+  pohyb, MHD s ~100 ms čeká). Další krok běží hned během kreslení předchozího. U MHD se při tažení počítá
+  jen jeden odjezd, plně po puštění. Cíl
   mimo dosah jde zadat do pole „Kam?“ (souřadnicemi, nebo klikem do pole a pak do mapy). Bod daleko od sítě se sám přesune na nejbližší místo sítě.
   × u výchozího bodu vyčistí mapu.
 - **Trasy**: auto, kolo a pěšky po ulicích, u MHD seznam až 5 spojů do hodiny (ostatní šedě

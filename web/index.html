@@ -674,9 +674,9 @@ function queryOf(ly, T, preview = false) {
 }
 const fresh = (ly, T) => ly.result && !ly.preview && ly.key === keyOf(ly) && ly.result.budget >= T * 60;
 
-let busy = false, again = false, runSeq = 0;
+let busy = false, again = false, runSeq = 0, shownSeq = 0;
 async function run(live = false) {
-  if (live && busy) { again = true; return; }   // při tažení počítat jen nejnovější polohu
+  if (live && busy) { again = true; return; }   // při tažení počítat jen nejnovější polohu (až doběhne tento)
   cuts = readCuts();
   const ready = layers.filter(ly => ly.origin);
   if (!ready.length) { setStatus(""); return; }
@@ -692,7 +692,8 @@ async function run(live = false) {
     const twin = ready.find(o => o !== ly && fresh(o, T) && o.key === keyOf(ly));
     if (twin) { ly.result = twin.result; ly.key = twin.key; }
   }
-  const todo = ready.filter(ly => !fresh(ly, T)), seq = ++runSeq;
+  const todo = ready.filter(ly => !fresh(ly, T)), tStart = performance.now();
+  let seq = ++runSeq;
   if (!todo.length) { show(); return; }
   if (!live) setStatus("Počítám…");
   busy = true;
@@ -713,12 +714,17 @@ async function run(live = false) {
         syncMarkers(); if (ly === cur()) showCoords();
       }
     }));
-    if (seq === runSeq) show();
   } catch (e) {
     if (!isSuperseded(e) && seq === runSeq) setStatus(e.message, true);
-  } finally {
-    busy = false;
-    if (again) { again = false; run(true); }
+    seq = -1;   // nic neukazovat
+  }
+  busy = false;
+  // další poloha při tažení hned: worker počítá, zatímco stránka kreslí tento výsledek
+  if (again) { again = false; if (dragging) dragCompute(); else run(true); }
+  if (seq > shownSeq) {   // novější než ukázaný (pořadí výsledků)
+    shownSeq = seq;
+    await show();
+    if (live && dragging) noteStep(performance.now() - tStart);   // délka kroku pro práh tažení
   }
 }
 
@@ -727,6 +733,38 @@ function combineInWorker(rs, op) {   // spojení počítá engine ve workeru (st
   combineSeq++;
   return engine.combine(rs, op);
 }
+// Tažení: krok (výpočet + přenos + kreslení) se měří pro každé nastavení zvlášť (klouzavý průměr). Výpočet
+// se spustí, jen když se ukazatel za dobu kroku posune nanejvýš o DRAG_TOL px – jinak by výsledek byl
+// zastaralý dřív, než se ukáže; spočítá se až poloha, kde ukazatel zpomalí nebo se zastaví. Pěšky (krok
+// ~20 ms) se tak počítá i rychlý pohyb, MHD (~110 ms) počká. Rychlost = posun za posledních ~150 ms vůči
+// času do teď (po zastavení klesá).
+const DRAG_TOL = 40;   // px
+const STEP_GUESS = { walk: 20, bike: 35, car: 60, transit: 120 };   // ms, než je co měřit
+const stepMs = new Map();   // nastavení -> klouzavý průměr kroku (ms)
+const stepKey = () => layers.filter(l => l.origin).map(l => `${l.mode}.${l.access}`).join(",") +
+  `|${cuts[cuts.length - 1]}|${direction}|${colorMode}`;
+function stepEst() {
+  const k = stepKey();
+  if (stepMs.has(k)) return stepMs.get(k);
+  return layers.filter(l => l.origin).reduce((a, l) => a + (STEP_GUESS[l.mode] || 60), 0) || 60;
+}
+function noteStep(ms) { const k = stepKey(), o = stepMs.get(k); stepMs.set(k, o === undefined ? ms : o * 0.6 + ms * 0.4); }
+let dragTrack = [], dragTimer = 0;
+function dragSpeed() {
+  const now = performance.now();
+  while (dragTrack.length > 1 && now - dragTrack[0].t > 150) dragTrack.shift();
+  if (dragTrack.length < 2) return 0;
+  const a = dragTrack[0], b = dragTrack[dragTrack.length - 1];
+  return Math.hypot(b.x - a.x, b.y - a.y) / Math.max(0.03, (now - a.t) / 1000);
+}
+function dragCompute() {
+  clearTimeout(dragTimer);
+  if (!dragging) return;
+  const step = stepEst();
+  if (dragSpeed() * step / 1000 > DRAG_TOL) { dragTimer = setTimeout(dragCompute, Math.min(60, step / 2)); return; }   // počkat
+  run(true);
+}
+
 async function show() {
   saveHash();
   if (routePts.length && routeKey !== keyOf(cur()) && !dragging) computeRoute();   // jiný bod / způsob / čas -> trasa znovu
@@ -788,15 +826,15 @@ function renderLegend() {
 function renderInfo(tm) {
   const m = data.meta, k = Math.cos(m.origin[1] * Math.PI / 180) / 1000;  // Mercator -> km
   const { nx, ny, nt, ea, eb, ew, eh } = data.a, len = new Float64Array(cuts.length), T = cuts[cuts.length - 1] * 60;
-  for (let e = 0; e < ea.length; e++) {
+  // různé sítě (auto × pěšky) mají tutéž ulici dvakrát -> délka by byla nadsazená; při tažení se nepočítá
+  const noKm = m.mixed || !!m.lod || dragging;
+  for (let e = 0, ne = noKm ? 0 : ea.length; e < ne; e++) {
     if (eh && eh[e]) continue;
     const i = ea[e], ta = nt[i]; if (ta > T) continue;
     const j = eb[e], tb = nt[j], f = reachFrac(ta, tb, ew[e], T);
     const b = colorMode === "cont" ? 0 : bandOf(tb > T ? T : tb);
     len[b] += Math.hypot(nx[j] - nx[i], ny[j] - ny[i]) * f * k;
   }
-  // různé sítě (auto × pěšky) mají tutéž ulici dvakrát -> délka by byla nadsazená
-  const noKm = m.mixed || !!m.lod;
   const km = (v) => noKm ? "" : `${v.toLocaleString("cs-CZ", { maximumFractionDigits: 0 })} km ulic`;
   if (colorMode === "cont") {
     renderLegend();
@@ -1243,13 +1281,18 @@ function syncMarkers() {
     if (!ly.origin) { if (ly.marker) { ly.marker.remove(); ly.marker = null; } return; }
     if (!ly.marker) {
       ly.marker = L.marker(ly.origin, { draggable: true }).addTo(map);
-      ly.marker.on("dragstart", () => { dragging = true; });
-      ly.marker.on("drag", e => {   // živě: data okolí už jsou načtená, výpočet trvá milisekundy
+      ly.marker.on("dragstart", () => { dragging = true; dragTrack = []; });
+      ly.marker.on("drag", e => {   // živě: data okolí už jsou načtená
         const q = e.target.getLatLng(); ly.origin = [q.lat, q.lng];
         if (ly === cur()) showCoords();
-        run(true);
+        const cp = map.latLngToContainerPoint(q);
+        dragTrack.push({ t: performance.now(), x: cp.x, y: cp.y });
+        dragCompute();
       });
-      ly.marker.on("dragend", e => { dragging = false; const q = e.target.getLatLng(); ly.origin = [q.lat, q.lng]; renderLayers(); run(); });
+      ly.marker.on("dragend", e => {   // puštění: hned plný výpočet (rozpracované mezipolohy přeskočit)
+        dragging = false; clearTimeout(dragTimer); again = false;
+        const q = e.target.getLatLng(); ly.origin = [q.lat, q.lng]; renderLayers(); run();
+      });
       ly.marker.on("click", () => activate(layers.indexOf(ly)));
     } else ly.marker.setLatLng(ly.origin);
     ly.marker.setIcon(pinIcon(i === active || !multi ? PIN_BLUE : PIN_BLUE_OFF, multi ? LETTERS[i] : ""));
