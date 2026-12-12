@@ -49,8 +49,9 @@ Po úpravě jen `web/` nebo `engine/` stačí `export --app-only`, po nových j�
   sport a parky, doprava, úřady), hustota podle zoomu a důležitosti, bez překrývání, od zoomu 17 s názvy.
   Najetí ukáže název (a čas, je-li v dosahu), klik vede trasu na místo.
 - **Špendlíky** ploché: výchozí bod modrý (u porovnání s písmenem), cíl trasy červený, zastávky oranžové
-  tečky; stejné značky jsou u polí v panelu. Když výpočet (se stahováním dat) nebo hledání trasy trvá
-  déle než 150 ms, točí se ve špendlíku kolečko načítání.
+  tečky; stejné značky jsou u polí v panelu. Kolečko načítání ve špendlíku = mapa neodpovídá jeho poloze:
+  počítá se (i stahují data), hledá se trasa, nebo se při tažení čeká na výsledek pro aktuální polohu;
+  roztočí se, když to trvá déle než 150 ms (pěšky se při tažení neukáže, u MHD ano).
 - **Hledání míst** v polích bodů: obchody, služby, turistické cíle, zastávky, ulice, obce a čtvrti z OSM
   (~310 tis., `izochrony/pois.py`, index ~3,3 MB se stáhne při prvním psaní). Bez diakritiky, podle
   začátků slov, i podle druhu a zkratek („OC Stromovka“, „lékárna Vinohrady“); řazení podle shody,

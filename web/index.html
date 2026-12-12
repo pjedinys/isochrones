@@ -715,6 +715,7 @@ async function run(live = false) {
         } : null, live);
       } finally { layerBusy(ly, -1); }
       ly.result = r; ly.key = key; ly.preview = preview;
+      layerStale(ly, dragging && key !== keyOf(ly));   // výsledek pro aktuální polohu -> mapa odpovídá
       if (r.meta.snapped && !dragging) {   // bod daleko od sítě: worker počítal z nejbližšího místa sítě
         const nm = placeNames.get(llKey(ly.origin));
         ly.origin = r.meta.snapped; ly.key = keyOf(ly);
@@ -989,23 +990,24 @@ function joinParts(parts, inb) {   // úseky v pořadí cesty (do bodu se počí
 
 // Trasa přes všechny body: první úsek z bodu izochrony (stejné parametry; mimo dosah samostatně), další
 // úseky jako navigace – u MHD s odjezdem v čase příjezdu na předchozí bod (do bodu: příjezd v čase odjezdu dalšího).
-function routeEndBusy(on) {   // kolečko načítání v červeném špendlíku cíle (hledá se trasa)
-  clearTimeout(routeBusyT);
-  const el = () => routeEnd && routeEnd.getElement();
-  if (!on) { if (el()) el().classList.remove("busy"); return; }
-  routeBusyT = setTimeout(() => { if (!routeDrag && el()) el().classList.add("busy"); }, BUSY_DELAY);
-}
+// kolečko načítání v červeném špendlíku cíle: hledá se trasa, nebo se při tažení cíle čeká na trasu
+// pro jeho aktuální polohu
+const routeSpin = { n: 0, stale: false, on: false, t: 0 }, routeEl = () => routeEnd && routeEnd.getElement();
 async function computeRoute() {
   const ly = cur();
   if (!ly.origin || !routePts.length) return;
-  const seq = ++routeSeq;
-  try { await computeRouteImpl(ly, seq); } finally { if (seq === routeSeq) routeEndBusy(false); }
+  const seq = ++routeSeq, pts = JSON.stringify(routePts);
+  routeSpin.n++; spinUpd(routeSpin, routeEl);
+  try { await computeRouteImpl(ly, seq); } finally {
+    routeSpin.n--;
+    if (seq === routeSeq && JSON.stringify(routePts) === pts) routeSpin.stale = false;   // trasa pro aktuální body
+    spinUpd(routeSpin, routeEl);
+  }
 }
 async function computeRouteImpl(ly, seq) {
   const inb = direction === "in", box = $("route");
   routeKey = keyOf(ly);
   saveHash(); renderPlaces(); renderModeTimes(); syncRouteMarkers();
-  routeEndBusy(true);
   box.hidden = false;
   if (routeData) { if (!routeDrag) box.classList.add("busy"); }   // při tažení bez blikání
   else box.innerHTML = `<div class="rhead"><span>Hledám trasu…</span></div>`;
@@ -1047,7 +1049,8 @@ function selectOption(i) {   // jiný spoj ze seznamu: bez přepočtu
 
 function clearRoute() {
   routeSeq++; routeData = routeFirst = null; routePts = []; pendingStop = false; routeKey = "";
-  routeLayer.clearLayers(); routePtLayer.clearLayers(); routeEndBusy(false); routeEnd = null;
+  routeLayer.clearLayers(); routePtLayer.clearLayers(); routeEnd = null;
+  routeSpin.stale = false; spinUpd(routeSpin, routeEl);
   $("route").hidden = true;
   modeTimes = { key: "", t: {} };
   renderPlaces(); renderModeTimes(); saveHash();
@@ -1113,7 +1116,7 @@ function drawRoute(r) {
 // Body trasy jako táhnutelné značky ve vlastní vrstvě (překreslení trasy je neruší): tažení přepočítává
 // trasu živě (vždy jen nejnovější poloha), puštění ji dopočítá i s časy ostatních způsobů.
 const routePtLayer = L.layerGroup().addTo(map);
-let routeDrag = false, routeBusy = false, routeAgain = false, routeEnd = null, routeBusyT = 0;
+let routeDrag = false, routeBusy = false, routeAgain = false, routeEnd = null;
 function syncRouteMarkers() {
   if (routeDrag) return;
   routePtLayer.clearLayers();
@@ -1124,11 +1127,11 @@ function syncRouteMarkers() {
     const icon = cls === "end" ? pinIcon(PIN_RED)   // cíl trasy: červený špendlík
       : L.divIcon({ className: "rdot " + cls, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] });
     const m = L.marker(pt, { icon, draggable: true, keyboard: false, zIndexOffset: 500 }).addTo(routePtLayer);
-    if (cls === "end") routeEnd = m;
+    if (cls === "end") { routeEnd = m; spinClass(routeSpin, routeEl); }   // nová značka: kolečko zachovat
     if (cls === "via") m.bindTooltip(`zastávka ${inb ? n - 1 - k : k + 1}`);
     const at = (e) => { const q = e.target.getLatLng(); routePts[k] = [q.lat, q.lng]; };
     m.on("dragstart", () => { routeDrag = true; m.closeTooltip(); });
-    m.on("drag", e => { at(e); liveRoute(); });
+    m.on("drag", e => { at(e); if (cls === "end") { routeSpin.stale = true; spinUpd(routeSpin, routeEl); } liveRoute(); });
     m.on("dragend", e => { at(e); routeDrag = false; routeAgain = false; computeRoute(); });
   });
 }
@@ -1298,17 +1301,26 @@ function pinSvg(fill, letter = "", w = 26) {
     `stroke-width="${letter ? 1.6 : 1.9}" stroke-linecap="round" pathLength="100" stroke-dasharray="62 38"/>` +
     `</svg>`;
 }
-// Kolečko načítání ve špendlíku: jen když výpočet (se stahováním dat) běží déle než BUSY_DELAY, aby rychlé
-// výpočty neblikaly; při tažení bodu se neukazuje.
+// Kolečko načítání ve špendlíku = mapa neodpovídá poloze špendlíku: počítá se (i stahují data), nebo se
+// při tažení čeká na výsledek pro aktuální polohu (stale). Roztočí se, až to trvá déle než BUSY_DELAY –
+// pěšky s krokem ~5 ms se tak při tažení neukáže, u MHD ano a zastaví se s výsledkem pro aktuální polohu.
+// Stejně pro cíl trasy (busy objekt routeSpin).
 const BUSY_DELAY = 150;
-const pinBusyClass = (ly) => { const el = ly.marker && ly.marker.getElement(); if (el) el.classList.toggle("busy", !!ly.busyOn); };
-function layerBusy(ly, d) {
-  ly.busyN = Math.max(0, (ly.busyN || 0) + d);
-  clearTimeout(ly.busyT);
-  if (ly.busyN) {
-    if (!ly.busyOn) ly.busyT = setTimeout(() => { if (!dragging) { ly.busyOn = true; pinBusyClass(ly); } }, BUSY_DELAY);
-  } else { ly.busyOn = false; pinBusyClass(ly); }
+function spinUpd(o, el) {   // o: { n: běžící výpočty, stale, on, t }; el(): prvek špendlíku
+  const want = o.n > 0 || o.stale;
+  if (want && !o.on && !o.t) {
+    o.t = setTimeout(() => { o.t = 0; if (o.n > 0 || o.stale) { o.on = true; spinClass(o, el); } }, BUSY_DELAY);
+  } else if (!want) {
+    clearTimeout(o.t); o.t = 0;
+    if (o.on) { o.on = false; spinClass(o, el); }
+  }
 }
+function spinClass(o, el) { const e = el(); if (e) e.classList.toggle("busy", !!o.on); }
+const layerSpin = (ly) => ly.spin || (ly.spin = { n: 0, stale: false, on: false, t: 0 });
+const pinEl = (ly) => () => ly.marker && ly.marker.getElement();
+const pinBusyClass = (ly) => spinClass(layerSpin(ly), pinEl(ly));
+function layerBusy(ly, d) { const o = layerSpin(ly); o.n = Math.max(0, o.n + d); spinUpd(o, pinEl(ly)); }
+function layerStale(ly, v) { const o = layerSpin(ly); o.stale = v; spinUpd(o, pinEl(ly)); }
 const pinIcon = (fill, letter = "") => L.divIcon({ className: "fpin", html: pinSvg(fill, letter), iconSize: [26, 38], iconAnchor: [13, 37] });
 function syncMarkers() {
   const multi = layers.length > 1;
@@ -1322,11 +1334,13 @@ function syncMarkers() {
         if (ly === cur()) showCoords();
         const cp = map.latLngToContainerPoint(q);
         dragTrack.push({ t: performance.now(), x: cp.x, y: cp.y });
+        layerStale(ly, true);
         dragCompute();
       });
       ly.marker.on("dragend", e => {   // puštění: hned plný výpočet (rozpracované mezipolohy přeskočit)
         dragging = false; clearTimeout(dragTimer); again = false;
         const q = e.target.getLatLng(); ly.origin = [q.lat, q.lng]; renderLayers(); run();
+        layerStale(ly, false);   // až po spuštění výpočtu: kolečko se mezi tažením a výpočtem nepřeruší
       });
       ly.marker.on("click", () => activate(layers.indexOf(ly)));
     } else ly.marker.setLatLng(ly.origin);
