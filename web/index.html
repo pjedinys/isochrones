@@ -618,6 +618,8 @@ function bandOf(t) { for (let i = 0; i < cuts.length; i++) if (t <= cuts[i] * 60
 // ------------------------------------------------------------------ výpočet (engine ve Web Workeru)
 // engine/worker.js, data ze složky data/ vedle stránky - dva workery: porovnání A x B počítá souběžně
 const engine = new IsochroneEngine({ workers: 2 });
+// na serveru je nové sestavení dat (i aplikace): stránka se načte znovu, stav je v adrese
+engine.onDataChanged = () => { try { history.replaceState(null, "", stateHash()); } catch (e) { /* jen adresa */ } location.reload(); };
 // jen optimalizace: data MHD dopředu, pak zahřátí enginu malým výpočtem ve středu mapy (první výpočty
 // po načtení jsou jinak o 50-90 ms pomalejší) - přeskočí ho jakýkoli skutečný dotaz
 let warmed = false;

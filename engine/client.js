@@ -60,6 +60,7 @@ export class IsochroneEngine {
     if (partial !== undefined) { if (p.onPartial) p.onPartial(partial); return; }
     this._pending.delete(id);
     this._ws[p.wi].busy--;
+    if (error === "data-changed" && this.onDataChanged) this.onDataChanged();   // nové sestavení dat na serveru
     if (error !== undefined) p.reject(new Error(error)); else p.resolve(result);
   }
 

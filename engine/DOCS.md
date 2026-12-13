@@ -54,6 +54,10 @@ import * as engine from "./engine/engine.js";
 
 Chyby jsou běžné `Error` s českou zprávou, např. pro neznámý mód nebo datum mimo platnost jízdních
 řádů. Bod daleko od sítě chybu nevyhodí: zůstává, kde je, a k času se přičte chůze k síti, viz `meta.entry`.
+Když se data na serveru mezitím přestavěla (nové sestavení má jinak očíslované uzly), skončí první volání,
+které něco stahovalo, chybou `DataChanged` (`message` je `"data-changed"`). Data v paměti se zahodí a další
+volání je načte znovu, stačí ho zopakovat. Po chybě uprostřed výpočtu engine vrátí pomocná pole sítí
+do výchozího stavu, další výpočet tak nepřevezme zbytky.
 
 ### client.js (hlavní vlákno)
 
@@ -72,6 +76,7 @@ const engine = new IsochroneEngine({ worker, data, workers });   // vše volitel
 | `prefetch(what, date)` | Načtení dopředu. |
 | `warmup(query)` | Zahřátí spuštěných workerů (nízká priorita: přeskočí ho jakýkoli dotaz, který přijde dřív). |
 | `terminate()` | Ukončí worker. Nevyřízené dotazy skončí chybou. |
+| `onDataChanged` | Funkce, kterou klient zavolá, když worker ohlásí nové sestavení dat (`data-changed`). Aplikace stránku načte znovu. |
 | `isSuperseded(error)` | Rozliší přeskočený dotaz od skutečné chyby. |
 
 Výsledky z workeru přicházejí přes `postMessage` s předáním polí (`transfer`), takže bez kopírování.
@@ -363,6 +368,7 @@ data v `site/` a spouští `engine.js` v Node přes `tests/engine_node.mjs`.
 | `test_lod.py` | jádro sítě: časy v uzlech jádra = plný detail (auto, kolo) |
 | `test_reverse.py` | "do bodu" proti dopřednému výpočtu (silnice přesně po uzlech, MHD vč. P+R, B+R, kola ve vlaku) |
 | `test_routes.py` | čas trasy = čas izochrony v cíli, varianty spojů různé a seřazené, navigace do bodu |
+| `test_dist_clean.py` | pomocná pole sítí čistá po sérii výpočtů jako v aplikaci i po chybě stahování, nové sestavení dat během relace = `DataChanged` |
 | `test_turns.py`, `test_core.py`, `test_cisjr.py`, ... | stavba grafu, zákazy odbočení, jádro, převod CIS JŘ |
 
 ## Omezení

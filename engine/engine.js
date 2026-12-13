@@ -27,6 +27,8 @@ const scaleAt = (lat) => 1 / Math.cos(lat * Math.PI / 180);   // jednotek 3857 n
 // předává null, aby se mu nepřičítalo (běží souběžně s výpočtem)
 let ACC = null;
 let VER = "";                       // verze dat (meta.built): součást URL -> neměnné soubory
+let GEN = 0;                        // generace dat v paměti (dropData ji zvýší, pozdní načtení se zahodí)
+let LOADED = false;                 // od poslední kontroly verze se něco stahovalo
 let BASE = "data/";                 // adresa složky s daty (configure)
 let FETCH = (...a) => fetch(...a);  // v Node / testech vlastní čtení souborů (configure)
 const dataUrl = (path) => BASE + path + (VER ? `?v=${encodeURIComponent(VER)}` : "");
@@ -62,6 +64,7 @@ async function fetchOk(url, init) {
 async function fetchBin(url, acc = ACC) {
   const r = await fetchOk(url);
   let buf = await r.arrayBuffer();
+  LOADED = true;
   if (acc) acc.bytes += buf.byteLength;
   const h = new Uint8Array(buf, 0, 2);
   if (h[0] === 0x1f && h[1] === 0x8b) {   // .gz bez Content-Encoding -> rozbalit tady
@@ -199,7 +202,8 @@ async function getMode(mode, acc = ACC) {
   return M;
 }
 async function loadMode(mode) {
-  const idx = await (await fetchOk(dataUrl(`${mode}/index.json`))).json();
+  const gen = GEN, idx = await (await fetchOk(dataUrl(`${mode}/index.json`))).json();
+  LOADED = true;
   const nt = idx.tiles.length, starts = new Int32Array(nt);
   for (let i = 0; i < nt; i++) starts[i] = idx.tiles[i][0];
   const M = { mode, n: idx.n, vmax: idx.vmax, index: idx.tiles, starts, tiles: new Array(nt), pending: new Map(),
@@ -210,7 +214,7 @@ async function loadMode(mode) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const t of idx.tiles) { x0 = Math.min(x0, t[2]); y0 = Math.min(y0, t[3]); x1 = Math.max(x1, t[4]); y1 = Math.max(y1, t[5]); }
   M.extent = [x0, y0, x1, y1];
-  MODES[mode] = M;
+  if (gen === GEN) MODES[mode] = M;
   return M;
 }
 
@@ -750,7 +754,7 @@ async function getStops(acc = ACC) {
   return S;
 }
 async function loadStops(acc) {
-  const buf = await fetchBin(dataUrl("transit/stops.bin.gz"), acc);
+  const gen = GEN, buf = await fetchBin(dataUrl("transit/stops.bin.gz"), acc);
   const pk = String.fromCharCode(...new Uint8Array(buf, 0, 4)) === "TR04";   // TR04: po bajtových rovinách
   const r = new Reader(buf, pk ? "TR04" : "TR03");
   const n = r.u32(), nfp = r.u32();
@@ -766,7 +770,9 @@ async function loadStops(acc) {
   // kombinovaná docházka: uzel sítě kola/auta a čas od něj na nástupiště (zamknout, zaparkovat)
   STOPS.acc = {};
   for (const m of ["bike", "car"]) STOPS.acc[m] = { node: A(Int32Array, n), off: ds(A(Uint16Array, n)) };
-  return STOPS;
+  const S = STOPS;
+  if (gen !== GEN) STOPS = null;   // mezitím nová verze dat: do paměti nepatří
+  return S;
 }
 
 async function getTT(date, acc = ACC) {
@@ -1389,6 +1395,7 @@ async function routeImpl(q, target, say) {
     return await routeTransit(qq, mx, my, tx, ty, budget, rev, say, nav);
   } catch (e) {
     if (nav || !UNREACHED.test(e.message)) throw e;
+    resetAll();
     return routeTransit(qq, mx, my, tx, ty, NAV_LIMIT.transit, rev, say, true);
   }
 }
@@ -2014,8 +2021,9 @@ async function computeImpl(q, say, onPartial) {
           noWalk = true;
           egresses = [{ M: A, node, off, origin: [r.srcN, r.srcT] }];
         } else direct = { A, visited: r.visited };
-      } catch (e) {   // výchozí bod daleko od silnice: jen pěšky
+      } catch (e) {   // výchozí bod daleko od silnice nebo chyba stahování: jen pěšky
         meta.access_error = String(e && e.message || e);
+        resetMode(A);
       }
     }
     say("Načítám síť…");
@@ -2028,7 +2036,7 @@ async function computeImpl(q, say, onPartial) {
       try {
         nTiles += await ensureTiles(A, tilesNear(A, mx, my, pad));
         egresses.push({ M: A, node: S.acc[access].node, off: S.acc[access].off, origin: originSources(A, mx, my, q.lat) });
-      } catch (e) { meta.access_error = String(e && e.message || e); }
+      } catch (e) { meta.access_error = String(e && e.message || e); resetMode(A); }
     }
     const tr = performance.now();
     const onPart = onPartial && ((G2, vis) => {   // průběžný výsledek (okolí bodu, dokud se stahuje zbytek)
@@ -2083,9 +2091,46 @@ async function computeImpl(q, say, onPartial) {
 export class Superseded extends Error {
   constructor() { super("superseded"); this.name = "Superseded"; }
 }
+// Výpočet si nechává pomocná pole u sítě (časy, předchůdce, sloty, pole odchodu) a po sobě je vrací
+// do výchozího stavu jen u uzlů, kterých se dotkl. Když uprostřed spadne (třeba se nepodaří stáhnout
+// dlaždici), zůstaly by v nich zbytky a další výpočet by je vzal jako hotové časy: trasa by pak vedla
+// rovnou čarou s nesmyslným časem. Po chybě se proto pole vyčistí celá (pár ms, jen při chybě).
+function resetMode(M) {
+  M.dist.fill(INF);
+  for (const k of ["pred", "predRev", "slotOf"]) if (M[k]) M[k].fill(-1);
+  M.egBuf = null; M.buckets = null; M.heap = new Heap();
+}
+const resetAll = () => { for (const M of Object.values(MODES)) resetMode(M); };
+
+// Každé sestavení dat (denně) má jinak očíslované uzly. Soubory se stahují s ?v=<verze>, jenže GitHub Pages
+// parametr ignoruje: stránka otevřená přes nasazení by k dlaždicím v paměti dotáhla dlaždice nového
+// sestavení a zastávky by ukazovaly na jiné uzly (trasa rovnou čarou, nesmyslné časy). Po každém volání,
+// které něco stahovalo, se proto verze na serveru ověří - když se změnila, data v paměti se zahodí
+// a volání skončí chybou DataChanged (aplikace se obnoví, jiný klient může dotaz zopakovat).
+export class DataChanged extends Error {
+  constructor() { super("data-changed"); this.name = "DataChanged"; }
+}
+function dropData() {
+  GEN++; META = null; VER = ""; STOPS = null; STOPS_P = null; NAMES_P = null; TT.clear();
+  for (const k of Object.keys(MODES)) delete MODES[k];
+  for (const k of Object.keys(MODE_P)) delete MODE_P[k];
+}
+async function checkVersion() {
+  if (!LOADED || !VER) return;
+  LOADED = false;
+  let built;
+  try { built = (await (await fetchOk(BASE + "meta.json", { cache: "no-store" })).json()).built; } catch (e) { return; }   // bez sítě nic nehlásit
+  if (built && built !== VER) { dropData(); throw new DataChanged(); }
+}
+
 let queue = Promise.resolve();
 function serial(task, skipIf) {
-  const run = queue.then(() => { if (skipIf && skipIf()) throw new Superseded(); return task(); });
+  const run = queue.then(async () => {
+    if (skipIf && skipIf()) throw new Superseded();
+    const r = await task();
+    await checkVersion();
+    return r;
+  }).catch(e => { if (!(e instanceof Superseded)) resetAll(); throw e; });
   queue = run.catch(() => {});
   return run;
 }

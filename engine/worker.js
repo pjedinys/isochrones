@@ -22,7 +22,8 @@ E.configure({ data: new URL("../data/", import.meta.url).href });
 const latestOf = new Map();   // kanál -> poslední id
 let mainSeq = 0;              // počet dotazů bez low (low dotaz se přeskočí, když přibude další)
 const send = (msg, transfer) => self.postMessage(msg, transfer || []);
-const errText = (e) => (e instanceof E.Superseded ? "superseded" : String((e && e.message) || e));
+const errText = (e) => (e instanceof E.Superseded ? "superseded" : e instanceof E.DataChanged ? "data-changed"
+  : String((e && e.message) || e));
 
 self.onmessage = async (ev) => {
   const d = ev.data, id = d.id;
