@@ -7,15 +7,17 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>try { if (localStorage.getItem("izochrony.theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) { /* bez úložiště světle */ }</script>
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
     --accent: #1f5f8b; --accent-ink: #ffffff; --accent-soft: #e4eef6; --err: #b3261e;
-    color-scheme: light dark;   /* nativní výběr času a data ve stylu stránky */
+    color-scheme: light;   /* nativní výběr času a data ve stylu stránky */
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9c9b94; --line: #34342f;
-            --accent: #6fb0dd; --accent-ink: #0d1b26; --accent-soft: #1c3341; --err: #f2b8b5; }
+  :root[data-theme="dark"] {   /* tmavý vzhled jen přepínačem dole v panelu */
+    --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9c9b94; --line: #34342f;
+    --accent: #6fb0dd; --accent-ink: #0d1b26; --accent-soft: #1c3341; --err: #f2b8b5;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
@@ -27,12 +29,8 @@
   .top { padding: 12px 14px 10px; }
   .body { padding: 0 14px 16px; }
   #panel.folded .body { display: none; }
-  .head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
-  h1 { font-size: 16px; margin: 0; flex: 1; }
   .rbtn:hover, .tab:hover { background: var(--bg); }
   .seg .addb:not(:disabled):hover { background: var(--accent-soft); }
-  .icon { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; width: 30px; height: 30px; border-radius: 50%; }
-  .icon:hover { background: var(--bg); }
   label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
   select, input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
     background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; }   /* písmo: 16 nadpis, 13 ovládání a text, 12 popisky a vedlejší text */
@@ -70,10 +68,8 @@
   .sugg button.on, .sugg button:hover { background: var(--accent-soft); }
   .sugg .mu { display: block; color: var(--muted); font-size: 12px; }
   .sugg .wait { padding: 6px 10px; color: var(--muted); font-size: 12px; }
-  .pact { display: flex; align-items: center; gap: 12px; padding: 0 24px 0 24px; }   /* pod poli: zastávka, prohození */
+  .pact { display: flex; align-items: center; gap: 12px; padding: 0 24px 0 24px; }   /* pod poli: přidat zastávku */
   .pact .link { padding: 0; }
-  .pact .swapl { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
-  .swapl svg { width: 16px; height: 16px; fill: currentColor; }
   .when { margin-top: 8px; }
   .when .dt { display: flex; gap: 6px; margin-top: 6px; }
   .when .dt input { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
@@ -167,12 +163,11 @@
   #map.online:not(.leaflet-dragging) { cursor: pointer; }
   #hover { position: absolute; z-index: 650; pointer-events: none; padding: 2px 7px; border-radius: 4px;
     background: rgba(20,20,20,.85); color: #fff; font-size: 12px; display: none; white-space: nowrap; }
-  .maplegend { background: var(--panel); color: var(--ink); padding: 6px 10px; border-radius: 8px; min-width: 170px; max-width: 250px;
-    font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  .maplegend table { font-size: 12px; }
+  .legend { flex: none; padding: 8px 14px 6px; border-top: 1px solid var(--line); }
+  .legend table { font-size: 12px; }
   .leaflet-bar, .leaflet-touch .leaflet-bar { box-shadow: none; border: 1px solid rgba(0,0,0,.25); }
-  .maplegend .lh { font-weight: 600; border-bottom: 0; padding-bottom: 2px; }
-  .maplegend:has(#legend:empty) { display: none; }
+  .legend .lh { font-weight: 600; border-bottom: 0; padding-bottom: 2px; }
+  .legend:has(#legend:empty) { display: none; }
   .callout-anchor { width: 0; height: 0; }
   .callout { position: absolute; transform: translate(-50%, -50%); display: flex; gap: 4px; align-items: center; white-space: nowrap;
     background: #fff; color: #1d1d1b; padding: 3px 7px; border-radius: 7px;
@@ -193,8 +188,6 @@
   @media (max-width: 760px) {
     #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
     #panel { border-right: 0; border-bottom: 1px solid var(--line); max-height: 58vh; }
-    .maplegend { min-width: 0; padding: 4px 8px; }
-    .maplegend td.num { display: none; }
   }
 </style>
 </head>
@@ -203,10 +196,6 @@
   <aside id="panel">
     <div class="scroll">
     <div class="top">
-      <div class="head">
-        <h1>Izochrony</h1>
-        <button id="fold" class="icon" title="Sbalit panel" aria-expanded="true">▲</button>
-      </div>
       <div class="modes" id="modes">
         <button data-mode="walk" title="Pěšky"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="walk"/></svg><span class="mt">Pěšky</span></button>
         <button data-mode="bike" title="Kolo"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="bike"/></svg><span class="mt">Kolo</span></button>
@@ -222,7 +211,6 @@
       <div class="places"><div id="place-rows"></div><div id="sugg" class="sugg" hidden></div></div>
       <div class="pact" id="pact" hidden>
         <button id="add-stop" class="link">+ Přidat zastávku</button>
-        <button id="swap" class="link swapl" title="Prohodit začátek a konec"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="swap"/></svg>Prohodit</button>
       </div>
       <div class="when">
         <div class="seg seg3" id="dir">
@@ -259,8 +247,11 @@
       </div>
     </div>
     </div>
+    <div class="legend"><table id="legend"></table></div>
     <div class="foot">
       <span id="info"></span>
+      <button id="fold" class="rbtn" title="Sbalit panel" aria-label="Sbalit panel" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="less"/></svg></button>
+      <button id="theme" class="rbtn" title="Tmavý vzhled" aria-label="Tmavý vzhled" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="dark"/></svg></button>
       <button id="share" class="rbtn" title="Sdílet odkaz - zkopíruje adresu s body, způsoby, časy, trasou i výřezem mapy" aria-label="Sdílet odkaz"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="share"/></svg></button>
       <div class="dropup">
         <button id="about" class="rbtn" title="Zdroje dat" aria-label="Zdroje dat" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-ic="info"/></svg></button>
@@ -621,14 +612,6 @@ const NetLayer = L.Layer.extend({
   },
 });
 const net = new NetLayer().addTo(map);
-const legendCtl = L.control({ position: "bottomleft" });   // legenda v mapě (jako měřítko), ne v panelu
-legendCtl.onAdd = () => {
-  const d = L.DomUtil.create("div", "maplegend");
-  d.innerHTML = '<table id="legend"></table>';
-  L.DomEvent.disableClickPropagation(d);
-  return d;
-};
-legendCtl.addTo(map);
 
 function bandOf(t) { for (let i = 0; i < cuts.length; i++) if (t <= cuts[i] * 60) return i; return -1; }
 
@@ -987,7 +970,7 @@ const dur = (s) => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? 
 const kmTxt = (m) => m >= 1000 ? `${(m / 1000).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} km` : `${Math.round(m / 10) * 10} m`;
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // Material Icons (Apache 2.0): directions_walk, directions_bike, directions_car, directions_bus, tram,
-// directions_subway, train, directions_boat, swap_vert
+// directions_subway, train, directions_boat
 const ICON = {
   walk: "M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7",
   bike: "M15.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM5 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5zm5.8-10l2.4-2.4.8.8c1.3 1.3 3 2.1 5.1 2.1V9c-1.5 0-2.7-.6-3.6-1.5l-1.9-1.9c-.5-.4-1-.6-1.6-.6s-1.1.2-1.4.6L7.8 8.4c-.4.4-.6.9-.6 1.4 0 .6.2 1.1.6 1.4L11 14v5h2v-6.2l-2.2-2.3zM19 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5z",
@@ -997,12 +980,25 @@ const ICON = {
   metro: "M12 2c-4.42 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-6H6V6h5v5zm5.5 6c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6h-5V6h5v5z",
   train: "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z",
   boat: "M20 21c-1.39 0-2.78-.47-4-1.32-2.44 1.71-5.56 1.71-8 0C6.78 20.53 5.39 21 4 21H2v2h2c1.38 0 2.74-.35 4-.99 2.52 1.29 5.48 1.29 8 0 1.26.65 2.62.99 4 .99h2v-2h-2zM3.95 19H4c1.6 0 3.02-.88 4-2 .98 1.12 2.4 2 4 2s3.02-.88 4-2c.98 1.12 2.4 2 4 2h.05l1.89-6.68c.08-.26.06-.54-.06-.78s-.34-.42-.6-.5L20 10.62V6c0-1.1-.9-2-2-2h-3V1H9v3H6c-1.1 0-2 .9-2 2v4.62l-1.29.42c-.26.08-.48.26-.6.5s-.15.52-.06.78L3.95 19zM6 6h12v3.97L12 8 6 9.97V6z",
-  swap: "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z",
   add: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
   share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z",
+  less: "M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z",
+  more: "M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z",
+  dark: "M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z",
+  light: "M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0 .39-.39.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z",
   info: "M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z",
 };
 document.querySelectorAll("path[data-ic]").forEach(p => p.setAttribute("d", ICON[p.dataset.ic]));
+// vzhled: světlý, tmavý jen na přání (pamatuje si ho prohlížeč, načte se už v hlavičce stránky)
+function setTheme(dark, save) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  const b = $("theme"), t = dark ? "Světlý vzhled" : "Tmavý vzhled";
+  b.title = t; b.setAttribute("aria-label", t); b.setAttribute("aria-pressed", String(dark));
+  b.querySelector("path").setAttribute("d", ICON[dark ? "light" : "dark"]);
+  if (save) try { localStorage.setItem("izochrony.theme", dark ? "dark" : "light"); } catch (e) { /* jen pohodlí */ }
+}
+setTheme(document.documentElement.dataset.theme === "dark", false);
+$("theme").onclick = () => setTheme(document.documentElement.dataset.theme !== "dark", true);
 const svgI = (k) => `<svg class="wk" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
 function inkOn(hex) {   // čitelné písmo na barvě linky (žlutá linka B -> tmavé)
   const v = parseInt(hex.slice(1), 16), lum = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255;
@@ -1302,9 +1298,8 @@ function renderPlaces() {
            `placeholder="${ph}" autocomplete="off" spellcheck="false" ` +
            `title="Název místa, zastávky nebo ulice, souřadnice „lat, lon“, nebo klikněte sem a pak do mapy">${del}</div>`;
   }).join("");
-  $("swap").hidden = !routePts.length || !cur().origin;
   $("add-stop").hidden = !routePts.length || pendingStop;
-  $("pact").hidden = $("swap").hidden && $("add-stop").hidden;
+  $("pact").hidden = $("add-stop").hidden;
 }
 function showCoords() {   // při tažení značky: jen hodnota pole
   const o = cur().origin, inp = document.querySelector('#place-rows input[data-k="o"]');
@@ -1332,26 +1327,17 @@ function clearOrigin() {   // x u bodu: pryč bod, izochrona i trasa (u více v�
   reflect(); show();
   if (!layers.some(l => l.origin)) setStatus("");
 }
-function swapPoints() {   // obrátit pořadí bodů: konec trasy se stane bodem izochrony
-  const ly = cur();
-  if (!ly.origin || !routePts.length) return;
-  const s = [ly.origin, ...routePts].reverse();
-  ly.origin = s[0]; routePts = s.slice(1); routeData = null; routeKey = "";
-  reflect(); run();
-}
 
 // ------------------------------------------------------------------ ovládání
-// plochý špendlík (kapka s bílým kolečkem, u porovnání s písmenem výpočtu)
+// plochý špendlík (jen kapka, u porovnání s bílým písmenem výpočtu)
 const PIN_BLUE = "#1a73e8", PIN_BLUE_OFF = "#7baaf0", PIN_RED = "#ea4335";
 function pinSvg(fill, letter = "", w = 26) {
-  const r = letter ? 7.2 : 5.4;
   return `<svg viewBox="0 0 26 38" width="${w}" height="${w * 38 / 26}" aria-hidden="true">` +
     `<path fill="${fill}" d="M13 0C5.8 0 0 5.8 0 13c0 3.5 1.6 6.9 3.7 10.2L13 38l9.3-14.8C24.4 19.9 26 16.5 26 13 26 5.8 20.2 0 13 0z"/>` +
-    `<circle cx="13" cy="13" r="${r}" fill="#fff"/>` +
-    (letter ? `<text x="13" y="17.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="${fill}" font-family="system-ui,sans-serif">${letter}</text>` : "") +
-    // oblouk načítání: v bílém kolečku barvou špendlíku, u písmena bíle kolem kolečka
-    `<circle class="spin" cx="13" cy="13" r="${letter ? 8.7 : 3.2}" fill="none" stroke="${letter ? "#fff" : fill}" ` +
-    `stroke-width="${letter ? 1.6 : 1.9}" stroke-linecap="round" pathLength="100" stroke-dasharray="62 38"/>` +
+    (letter ? `<text x="13" y="17.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">${letter}</text>` : "") +
+    // oblouk načítání: bílý přes skoro celou hlavu špendlíku, u písmena kolem něj
+    `<circle class="spin" cx="13" cy="13" r="${letter ? 9.4 : 7.2}" fill="none" stroke="#fff" ` +
+    `stroke-width="${letter ? 1.9 : 2.4}" stroke-linecap="round" pathLength="100" stroke-dasharray="62 38"/>` +
     `</svg>`;
 }
 // Kolečko načítání ve špendlíku = mapa neodpovídá poloze špendlíku: počítá se (i stahují data), nebo se
@@ -1993,12 +1979,10 @@ $("add-stop").addEventListener("click", () => {
   const inp = placeBox.querySelector('input[data-k="new"]');
   if (inp) inp.focus();
 });
-$("swap").addEventListener("click", swapPoints);
 $("fold").addEventListener("click", () => {
-  const f = $("panel").classList.toggle("folded");
-  $("fold").textContent = f ? "▼" : "▲";
-  $("fold").title = f ? "Rozbalit panel" : "Sbalit panel";
-  $("fold").setAttribute("aria-expanded", String(!f));
+  const f = $("panel").classList.toggle("folded"), b = $("fold"), t = f ? "Rozbalit panel" : "Sbalit panel";
+  b.querySelector("path").setAttribute("d", ICON[f ? "more" : "less"]);
+  b.title = t; b.setAttribute("aria-label", t); b.setAttribute("aria-expanded", String(!f));
 });
 $("add-layer").addEventListener("click", addLayer);
 $("share").addEventListener("click", async () => {
