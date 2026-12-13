@@ -204,7 +204,8 @@ v `depS`, nejpozdější odjezd první). `legs`, `depart`, `arrive` a `total` pa
 - Přestup mezi jízdami je úsek `{ mode: "walk", dur, to, line }` (pěšky mezi zastávkami, i 0 m).
 - `mode` u docházky a odchodu může být `"car"` nebo `"bike"` (P+R, B+R, kolo ve vlaku). Když je
   rovnou pěšky, kolem nebo autem stejně rychle, má varianta jediný úsek bez jízdy.
-- `line` je seznam bodů `[x, y]` v EPSG:3857. Jízdy vedou od zastávky k zastávce (rovné úseky).
+- `line` je seznam bodů `[x, y]` v EPSG:3857. Jízdy vedou po tvarech úseků mezi zastávkami (vlak, tramvaj
+  a metro po kolejích, autobus a trolejbus po silnicích, `transit/shapes/`), kde tvar chybí, rovně.
 
 **Navigace přes víc bodů**: první úsek dotazem bez `nav`, další s `nav: true, from: předchozí bod`.
 U MHD je `depS` příjezd na předchozí bod. Pro "do bodu" se řetězí pozpátku: `arrive: true`
@@ -214,9 +215,12 @@ a `depS` = odjezd následujícího úseku.
 
 `combine(results, "any" | "all")` vrátí výsledek stejného tvaru. `meta.combined = true`,
 `meta.layers` obsahuje meta jednotlivých výpočtů, `meta.mixed` říká, jestli jsou výsledky z různých
-sítí. Na stejné síti se časy spojují přesně po uzlech. Mezi různými sítěmi (auto x pěšky) se
-spojují přes blízké uzly (40 m, u auta 150 m) a chůzi k nim. Úsek, který je ve dvou výpočtech
-na stejné síti, má podruhé `eh = 1`.
+sítí. Na stejné síti se časy spojují přesně po uzlech. Mezi různými sítěmi (auto x pěšky) se čas
+výpočtu přenese na blízké uzly druhé sítě (40 m, u auta 150 m) s chůzí k nim a odtud pokračuje pěšky
+po úsecích pěší sítě a sítě kola ze všech výsledků (po silnicích pro auta se nechodí). Auto tak dosáhne
+i do vedlejších ulic, ne jen 40 m od silnice, a "aspoň jednoho" je jedna mapa místo dvou přes sebe.
+"Všech najednou" počítá totéž pro každý výpočet zvlášť a bere největší čas. Úsek, který je ve dvou
+výpočtech na stejné síti, má podruhé `eh = 1`.
 
 Postup: uzly všech výsledků se radixem seřadí podle (síť, x, y) a stejná místa tvoří skupiny
 (nejmenší čas každého výpočtu ve skupině = přesná shoda). Blízké uzly jiné sítě hledá hustá mřížka
@@ -286,10 +290,11 @@ danou URL neměnné a smí se cachovat napořád (aplikace má `sw.js`).
 | `<mód>/c<i>.bin.gz` | `CT01`: jádro dlaždice (auto, kolo): uzly jádra, hrany (přímé s třídou / zkratky), cíle mimo dlaždici, příchozí hrany |
 | `transit/stops.bin.gz` | `TR04`: napojení zastávek na pěší síť (uzel + vzdálenost), rezervy na přestup, souřadnice (rozdíly), pěší přestupy (počty, cíle, časy), napojení na síť kola a auta - vše po bajtových rovinách (`TR03` = totéž bez rovin, engine čte obojí) |
 | `transit/names.bin.gz` | `NM01`: názvy zastávek, čísla linek, druhy dopravy, barvy |
+| `transit/shapes/c<i>.bin.gz` | `SH01`: tvary úseků mezi po sobě jdoucími zastávkami (izochrony/shapes.py) v buňce `meta.transit.shapes` (`cell`, `x0`, `y0`, `nx`: buňka = řádek * nx + sloupec podle první zastávky úseku). Zastávky a, b, druh (0 silnice, 1 tramvaj, 2 metro, 3 vlak), počty bodů, body jako rozdíly po bajtových rovinách. Načte se až s trasou. |
 | `transit/tt-YYYYMMDD.bin.gz` | `TT03`: jízdní řád dne. Vzory (zastávky), spoje (začátky), jízdní doby úseků a stání, nástup a výstup, druh dopravy a linka vzoru. Příznak 8 ("zhuštěno"): délky místo ukazatelů, id zastávek u16, začátky spojů jako rozdíly, vše po bajtových rovinách (všední den 1,2 MB místo 2,2 MB). |
 
 Přesné rozložení polí zapisuje `izochrony/export.py` a čte `engine.js` (`parseTile`, `parseCore`,
-`loadStops`, `loadTT`, `getNames`). Kdo potřebuje vlastní data (jiný stát), použije stejný export.
+`loadStops`, `loadTT`, `getNames`, `shapeCell`). Kdo potřebuje vlastní data (jiný stát), použije stejný export.
 Stačí OSM extrakt a GTFS.
 
 Hosting: libovolné statické soubory. `.gz` se servíruje jako binární soubor (bez
@@ -310,7 +315,8 @@ při prvním dotazu v oblasti:
 | MHD + auto (P+R) 60 min | ~220 ms | +2-8 MB |
 | porovnání MHD x MHD s P+R (2 workery) | pomalejší z obou výpočtů + spojení (s jedním workerem by to byl součet) | |
 | spojení MHD x MHD (480 tis. uzlů) | ~80 ms | |
-| spojení MHD x MHD s P+R (670 tis. uzlů, různé sítě) | ~300 ms any / ~170 ms all | |
+| spojení auto 90 min x MHD 90 min do bodu (různé sítě, i chůze do vedlejších ulic) | ~160 ms any / ~140 ms all | |
+| spojení MHD s P+R x MHD, 45 min (různé sítě) | ~190 ms any / ~190 ms all | |
 
 Co k tomu přispívá:
 
@@ -368,6 +374,8 @@ data v `site/` a spouští `engine.js` v Node přes `tests/engine_node.mjs`.
 | `test_lod.py` | jádro sítě: časy v uzlech jádra = plný detail (auto, kolo) |
 | `test_reverse.py` | "do bodu" proti dopřednému výpočtu (silnice přesně po uzlech, MHD vč. P+R, B+R, kola ve vlaku) |
 | `test_routes.py` | čas trasy = čas izochrony v cíli, varianty spojů různé a seřazené, navigace do bodu |
+| `test_combine_mixed.py` | spojení různých sítí: "aspoň jednoho" <= vlastní čas, "všech najednou" >= vlastní čas, čas auta pokračuje pěšky do vedlejších ulic |
+| `test_shapes.py` | tvary jízd: cesta po síti (roh, ne úhlopříčka), oklika a zastávka mimo síť bez tvaru, vlak v trase po kolejích |
 | `test_dist_clean.py` | pomocná pole sítí čistá po sérii výpočtů jako v aplikaci i po chybě stahování, nové sestavení dat během relace = `DataChanged` |
 | `test_turns.py`, `test_core.py`, `test_cisjr.py`, ... | stavba grafu, zákazy odbočení, jádro, převod CIS JŘ |
 

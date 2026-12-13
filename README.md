@@ -103,6 +103,11 @@ GTFS, `python -m izochrony gtfs` je sloučí s PID a IDS JMK bez duplicit. Linky
 (PID ~2 týdny), proto se data stavějí denně. CIS JŘ nemá polohy zastávek: 86 % je z komunitního
 převodu JrUtil, vlakové stanice z OSM.
 
+Tvary jízd na mapě nemá CIS JŘ ani IDS JMK, proto se pro každou dvojici po sobě jdoucích zastávek
+(~113 tis.) hledá cesta v OSM: vlak, tramvaj a metro po kolejích, autobus a trolejbus po silnicích podle
+času (`izochrony/shapes.py`). Po síti vede 97 % úseků (5,5 MB, načte se jen to, co trasa potřebuje),
+zbytek (zastávka daleko od sítě, nesmyslná oklika) zůstane rovně.
+
 ## Kontrolní časy (Staroměstské nám., pondělí 8:00)
 
 | Cíl | pěšky | kolo | auto | MHD (medián) |

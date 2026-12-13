@@ -389,7 +389,10 @@ def export_transit(region: str, ranks: dict, out: Path):
         day += dt.timedelta(days=1)
     print(f"  [transit] {feed.n_stops:,} zastávek, {len(dates)} dní, {total / 1e6:.1f} MB gz "
           f"({time.time() - t0:.0f} s)", flush=True)
+    from .shapes import export_shapes   # tvary jízd po kolejích a silnicích (bez sítí rovně)
+    shapes = export_shapes(region, feed, d)
     return {"from": lo.isoformat(), "to": hi.isoformat(), "dates": dates, "stops": int(feed.n_stops),
+            **({"shapes": shapes} if shapes else {}),
             "area": "celá ČR (CIS JŘ, PID, IDS JMK)" if feed.name == "cz" else "PID (Praha a Středočeský kraj)",
             "feed": feed.name, "mb": round(total / 1e6, 1)}
 

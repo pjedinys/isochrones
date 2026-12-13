@@ -145,6 +145,32 @@ jobs:
           test -f data/graph/cz/walk.npz && test -f data/graph/cz/bike.npz && test -f data/graph/cz/car.npz
           test -f data/graph/cz/pois.json.gz || echo "::warning::Chybí index míst (pois.json.gz) - hledání podle názvu nebude"
 
+      # Tvary jízd MHD (izochrony/shapes.py): sítě kolejí a silnic pro autobus z OSM, týdně jako grafy.
+      # Bez nich (OSM nejde stáhnout a starší cache není) jedou jízdy na mapě rovně mezi zastávkami.
+      - name: Sítě pro tvary jízd z cache
+        id: shapesnet
+        if: steps.fast.outputs.on != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: data/shapes/cz
+          key: shapes-${{ steps.key.outputs.week }}-${{ hashFiles('izochrony/shapes.py', 'izochrony/contract.py', 'izochrony/config.py') }}
+          restore-keys: shapes-
+
+      - name: Sítě pro tvary jízd (jen bez přesné cache)
+        id: shapes_build
+        if: steps.fast.outputs.on != 'true' && steps.shapesnet.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          test -f data/raw/czech-republic-latest.osm.pbf || python -m izochrony download --what osm --force
+          python -m izochrony.shapes --region cz
+
+      - name: Uložit sítě pro tvary do cache
+        if: steps.shapes_build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: data/shapes/cz
+          key: ${{ steps.shapesnet.outputs.cache-primary-key }}
+
       - name: Data CIS JŘ z cache (stahují se jen změny)
         if: steps.fast.outputs.on != 'true'
         uses: actions/cache/restore@v4
